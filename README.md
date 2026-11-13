@@ -124,6 +124,21 @@ are removed afterwards. Requires existing API/web builds and locally present `po
 `quay.io/keycloak/keycloak` images (never pulled by the lab). See [docs/CONNECTED_LAB.md](docs/CONNECTED_LAB.md)
 and the [G3 record](docs/G3_VALIDATION_2026-11-13.md) for what it does and does not prove.
 
+### G6 local evidence (cross-browser, accessibility, restore drill, load baseline)
+
+```sh
+python tests/run_browser_matrix.py                       # 12 offline suites x chromium/firefox/webkit (python -m playwright install firefox webkit)
+python tests/accessibility_audit.py                      # axe-core WCAG 2.2 AA scan, 360/1440 px, light/dark (dev-only dependency)
+python tests/accessibility_keyboard.py                   # scripted keyboard, focus-trap and reduced-motion checks
+node scripts/restore-drill.mjs --run --report <new path> # pg_dump -> second fresh container -> pg_restore -> integrity checks
+node scripts/load-baseline.mjs --run --report <new path> # needs `pnpm build`; real API + PostgreSQL + Keycloak tokens, single machine
+```
+
+The suites also run on one engine through `NAVYIX_BROWSER_ENGINE=chromium|firefox|webkit`. Results and honest limits are in
+[docs/G6_LOCAL_EVIDENCE_2026-11-14.md](docs/G6_LOCAL_EVIDENCE_2026-11-14.md); operating documents are in
+[docs/runbooks/](docs/runbooks/README.md) and the checklist is [docs/PILOT_ACCEPTANCE_CHECKLIST.md](docs/PILOT_ACCEPTANCE_CHECKLIST.md).
+**G6 is not accepted**: it needs a real environment, named owners and release approval.
+
 ## Full application development
 
 The stack remains Next.js/React/TypeScript, NestJS and PostgreSQL/Prisma. The homepage Three.js component
