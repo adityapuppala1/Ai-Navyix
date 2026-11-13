@@ -10,7 +10,8 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime, timezone, timedelta
 from playwright.sync_api import sync_playwright
-from browser_path import launch_options
+from browser_path import launch
+import a11y
 from offline_bundle import bundle, inject_css
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,7 +52,7 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
  ]
  def check(name,value=True):
   assert value,name
-  checks.append(name)
+  checks.append(name);a11y.after_check(page,'team_browser',name)
  def respond(url,init):
   status=200
   body=json.loads(init.get('body') or '{}');headers=init.get('headers') or {}
@@ -89,7 +90,7 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
   server=ThreadingHTTPServer(('127.0.0.1',0),Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
  try:
   with sync_playwright() as p:
-   browser=p.chromium.launch(**launch_options(browser_path))
+   browser=launch(p, browser_path)
    context=browser.new_context(viewport=dict(width=1440,height=1000),reduced_motion='reduce')
    page=context.new_page();page.on('pageerror',lambda err:errors.append(str(err)));page.route('**/api/browser/**',api)
    if offline:

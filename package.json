@@ -27,6 +27,7 @@
     "test:integration": "node scripts/test-workspace.mjs --integration"
   },
   "devDependencies": {
+    "axe-core": "^4.14.0",
     "typescript": "^5.7.3"
   },
   "pnpm": {

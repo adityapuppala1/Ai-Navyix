@@ -3,7 +3,8 @@ from pathlib import Path
 import argparse, json, re, shutil
 from playwright.sync_api import sync_playwright
 sys_path_fix = __import__('sys').path.insert(0, str(Path(__file__).resolve().parent))
-from browser_path import launch_options
+from browser_path import launch
+import a11y
 from offline_bundle import bundle, inject_css
 
 def main():
@@ -17,8 +18,9 @@ def main():
     def check(label, value):
         assert value, label
         checks.append(label)
+        a11y.after_check(page,'organization_directory_browser',label)
     with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_options())
+        browser = launch(p)
         page = browser.new_page(viewport={'width':1440,'height':1000}, reduced_motion='reduce')
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.set_content('''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>

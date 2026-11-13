@@ -2,7 +2,8 @@
 from pathlib import Path
 import argparse, json
 from playwright.sync_api import sync_playwright, expect
-from browser_path import launch_options
+from browser_path import launch
+import a11y
 from offline_bundle import bundle, inject_css
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,9 +36,11 @@ window.fetch=async(path,init={})=>{
 };
 '''
 checks=[]
-def passed(name): checks.append(name)
+def passed(name):
+    checks.append(name)
+    a11y.after_check(page,'journal_browser',name)
 with sync_playwright() as p:
-    browser=p.chromium.launch(**launch_options(args.browser))
+    browser=launch(p, args.browser)
     page=browser.new_page(viewport={'width':1440,'height':1050},reduced_motion='reduce')
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content('<html><head><title>Navyix synthetic journal component test</title></head><body style="margin:0"><navyix-evidence-history></navyix-evidence-history></body></html>')
@@ -72,10 +75,12 @@ with sync_playwright() as p:
     page.screenshot(path=str(out/'history-desktop.png'),full_page=True)
     for width in [360,390,768,1440]:
         page.set_viewport_size({'width':width,'height':1000})
+        page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')  # WebKit re-lays out asynchronously after a viewport resize
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         passed(f'no horizontal overflow at {width}px')
         if width==390:page.screenshot(path=str(out/'history-mobile.png'),full_page=True)
     host.get_by_role('button',name='Switch to light theme').click();page.set_viewport_size({'width':360,'height':1000})
+    page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')  # WebKit re-lays out asynchronously after a viewport resize
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');passed('light theme has no horizontal overflow at 360px')
     page.screenshot(path=str(out/'history-mobile-light.png'),full_page=True)
     host.get_by_role('button',name='Switch to dark theme').click()

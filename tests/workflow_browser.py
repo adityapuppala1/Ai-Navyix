@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from browser_path import launch
+import a11y
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -39,6 +41,7 @@ def nav(page, view):
         if toggle.get_attribute('aria-expanded') != 'true':
             toggle.click()
     page.locator(f'[data-action="nav"][data-view="{view}"]').click()
+    a11y.scan_once(page, f'workbench local: {view} view', 'workflow_browser')
 
 def submit(page, name='Save record'):
     page.get_by_role('dialog').get_by_role('button', name=name, exact=True).click()
@@ -52,10 +55,7 @@ def report_for(p, status, run_id):
             'results': [{'testCaseId': t['id'], 'testCaseRevision': t['revision'], 'status': status} for t in p['testCases']]}
 
 with sync_playwright() as pw:
-    options = {'headless': True}
-    if args.browser:
-        options['executable_path'] = args.browser
-    browser = pw.chromium.launch(**options)
+    browser = launch(pw, args.browser)
     page = browser.new_page(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
     page.set_default_timeout(5000)
     errors = []
@@ -84,12 +84,14 @@ with sync_playwright() as pw:
         page.goto(args.url)
     expect(page.get_by_role('button', name='Create your first project')).to_be_visible()
     passed('Empty onboarding has no fabricated records')
+    a11y.scan_once(page, 'workbench local: empty onboarding', 'workflow_browser')
     animation = page.locator('.orb span').evaluate('(el)=>getComputedStyle(el).animationName')
     assert animation == 'none'
     passed('Reduced-motion preference disables the decorative animation')
 
     page.get_by_role('button', name='Create your first project').click()
     expect(page.get_by_role('dialog')).to_be_visible()
+    a11y.scan_once(page, 'workbench local: create-project dialog', 'workflow_browser')
     page.keyboard.press('Escape')
     expect(page.get_by_role('dialog')).not_to_be_visible()
     passed('Modal opens and closes with Escape')

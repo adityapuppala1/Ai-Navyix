@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import urllib.request
 from playwright.sync_api import sync_playwright, expect
+from browser_path import launch
+import a11y
 
 ROOT = Path(__file__).resolve().parents[1]
 ORG_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -46,7 +48,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
                 return json.load(response)
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, executable_path=browser_path, args=["--no-sandbox"])
+            browser = launch(p, browser_path)
             context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1000})
             if not offline: context.add_init_script("""
               localStorage.setItem('navyix.local-workbench.v1', 'LOCAL_PRIVATE_SENTINEL');
@@ -88,6 +90,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
                 page.set_content('<!doctype html><html lang="en"><meta charset="utf-8"><body><p>OFFLINE SYNTHETIC COMPONENT TEST</p><script type="module">'+script+'</script></body></html>')
                 control = lambda action="inspect", **fields: page.evaluate("x=>window.__offline.control(x)", {"action":action, **fields})
                 expect(page.get_by_label("Organization ID")).to_be_visible()
+                a11y.scan_once(page, 'connected: organization connect form', 'connected_workflow')
                 checks.append("authenticated-state fixture loads the connected component without network navigation")
             else:
                 page.goto(origin + "/workspace")
@@ -106,6 +109,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
 
             def nav(view):
                 page.locator(f'[data-action="nav"][data-view="{view}"]').click()
+                a11y.scan_once(page, f'connected: {view} view', 'connected_workflow')
 
             def submit(fields, save="Save record"):
                 dialog = page.locator("dialog[open]")
@@ -116,12 +120,14 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
 
             connect(ORG_A)
             expect(page.get_by_role("button", name="Explore sample workflow")).to_have_count(0)
+            a11y.scan_once(page, 'connected: empty project state', 'connected_workflow')
             page.get_by_role("button", name="Create your first project").click()
             submit({"name": "Alpha Portal (synthetic)", "goal": "Validate connected design-build-test readiness", "owner": "Fixture team"}, "Save project")
             expect(page.locator(".breadcrumbs b")).to_have_text("Alpha Portal (synthetic)")
             checks.append("project creation uses the server-issued identifier and server records")
             page.get_by_role("button", name="+ Add requirement", exact=True).first.click()
             submit({"title": "One-time code", "acceptance": "A code succeeds once; reuse is rejected"})
+            a11y.scan_once(page, 'connected: requirements view with records', 'connected_workflow')
             page.get_by_role("button", name="Mark reviewed", exact=True).click()
             expect(page.locator(".record .pill")).to_have_text("Reviewed")
             checks.append("requirement creation and review use the connected API")

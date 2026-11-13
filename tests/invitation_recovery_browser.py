@@ -4,7 +4,8 @@ No Next.js, provider, database, actual bfcache entry, or native unload dialog is
 from pathlib import Path
 import argparse, json, shutil
 from playwright.sync_api import sync_playwright
-from browser_path import launch_options
+from browser_path import launch
+import a11y
 from offline_bundle import bundle, inject_css
 ROOT = Path(__file__).resolve().parents[1]
 def source(path):
@@ -17,8 +18,9 @@ def main():
     def check(label, result):
         assert result, label
         checks.append(label)
+        a11y.after_check(page,'invitation_recovery_browser',label)
     with sync_playwright() as p:
-        browser = p.chromium.launch(**launch_options())
+        browser = launch(p)
         page = browser.new_page(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
         page.set_default_timeout(5000); page.on('pageerror', lambda error: errors.append(str(error)))
         page.set_content('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;background:#071320"><p style="font:12px system-ui;color:#b0bdcd;padding:0 24px">Recovery test · synthetic identities · no live invitation or email</p></body></html>')

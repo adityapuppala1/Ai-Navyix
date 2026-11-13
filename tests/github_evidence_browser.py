@@ -2,8 +2,9 @@
 import argparse
 import json
 from pathlib import Path
-from playwright.sync_api import sync_playwright
-from browser_path import launch_options
+from playwright.sync_api import sync_playwright, expect
+from browser_path import launch
+import a11y
 from offline_bundle import bundle, inject_css
 
 parser = argparse.ArgumentParser()
@@ -43,8 +44,9 @@ checks=[]
 def check(name, value):
     assert value, name
     checks.append(name)
+    a11y.after_check(page, 'github_evidence_browser', name)
 with sync_playwright() as p:
-    browser=p.chromium.launch(**launch_options(args.browser))
+    browser=launch(p, args.browser)
     page=browser.new_page(viewport={'width':1440,'height':1100},reduced_motion='reduce')
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body><navyix-evidence-workbench></navyix-evidence-workbench></body></html>')
@@ -69,6 +71,7 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Details for Integration tests').click()
     check('job detail opens in a drawer dialog',page.get_by_role('dialog').count()==1 and 'Still unverified' in page.get_by_role('dialog').inner_text())
     page.keyboard.press('Escape')
+    expect(page.get_by_role('dialog')).to_have_count(0)  # WebKit dispatches dialog cancel/close asynchronously; auto-wait instead of an immediate count
     check('drawer closes with Escape',page.get_by_role('dialog').count()==0)
     check('next step links onward to history and readiness',page.get_by_role('link',name='Review readiness blockers').count()==1)
     page.screenshot(path=str(out/'evidence-desktop.png'),full_page=True)
