@@ -1,6 +1,6 @@
 # Navyix project status
 
-Updated: 14 November 2026, 00:50 IST (session elapsed ≈ 5 h 5 min). Work is now done locally on `main` (previously directly from GitHub).
+Updated: 14 November 2026, 02:05 IST (session elapsed ≈ 6 h 20 min; an earlier stamp of "00:50, 5 h 5 min" was wrong, the G5 commit was at 00:16). Work is now done locally on `main` (previously directly from GitHub).
 This file is the running tracker: what is done, how long it took, what is next and a labelled estimate for it.
 It records executed evidence only. Estimates are estimates, not commitments. Sequencing stays in
 [DELIVERY_PLAN.md](DELIVERY_PLAN.md).
@@ -11,8 +11,11 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
 | Gates with executed evidence | G1 (build), G2 (database + JOSE), G3 (connected journey) and G4 (customer lifecycle) have their exit evidence below, scoped to local development; none is a production acceptance |
-| Local-session tasks completed (list below) | **27 of 27** |
-| Ordinary regression suite | 1140 tests: 1130 passed, 0 failed, 10 skipped (integration) — `node scripts/test-workspace.mjs` |
+| Local-session tasks completed (list below) | **28 of 28** |
+| Ordinary regression suite | 1166 tests: 1156 passed, 0 failed, 10 skipped (integration) — `node scripts/test-workspace.mjs` |
+| Cross-browser matrix (offline/component suites) | 12 suites × Chromium, Firefox, WebKit: **36/36 pass** — `python tests/run_browser_matrix.py` (WebKit is Playwright's engine, not Safari) |
+| Accessibility (automated only) | axe-core WCAG 2.2 AA, 51 screen states, 196 scans: **0 violations**; keyboard checks 16/16 on three engines. No screen reader or real device was used; about 3,245 contrast nodes still need human review |
+| Backup/restore drill and load baseline | Both pass on synthetic data on one developer machine; not a capacity or recovery-time claim |
 | Connected lab (real Keycloak, two orgs, roles; G3 + G4) | **41/41 checks passed**, 0 not run (25 G3 + 11 G4 + 5 G5; independently reproduced by the lead) |
 | Browser suites (Chromium, offline/component) | workflow 25, connected 22, ui-kit 13, team 35, journal 27, GitHub evidence 28, invitations 24, invitation recovery 22, organization workspace 16, organization directory 19 |
 | Strict lab, disposable PostgreSQL | **All steps passed** including 13 live lifecycle SQL tests (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
@@ -53,6 +56,7 @@ claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito)
 | 25 | NestJS 10 → 11.2 (config 4, CLI 11); no source changes needed | Audit clean; suite 1109 pass; strict lab 94/94; connected lab 36/36 (re-run by the lead); API image builds. ≈ 8 min agent time + 15 min verification |
 | 26 | Launcher fix: a pnpm warning line was misread as "pnpm not usable", which triggered the `npm install -g pnpm@9.15.9` fallback on the developer machine. Version detection now tolerates warnings and the global-install fallback is removed | `doctor` re-run; note the machine's global pnpm was changed to 9.15.9 by that one run |
 | 27 | G5 part 1, opt-in `NAVYIX_AI_ENABLED` (off by default): owner-created approvals naming project, sources, provider, model, region and retention; requirement gap review and readiness explanation as cited drafts only; source access checked before context is built; hard input limits, daily budgets, injection hardening; `/workspace/assistant` screen; migration `202611130009_ai_assist` (forced RLS); Claude adapter (default `claude-opus-5-5`) plus a labelled fake provider for tests | Suite 1130 pass; evaluation set 23/23 **on the fake provider**; strict lab green; connected lab 41/41 (lead re-run). **G5 is NOT accepted**: no real provider call was ever made, so model quality, injection resistance against a real model, latency and cost are unproven. ≈ 41 min agent time + 20 min verification. See [G5_VALIDATION_2026-11-13.md](G5_VALIDATION_2026-11-13.md), [AI_ASSIST.md](AI_ASSIST.md) |
+| 28 | G6 local evidence (commits `37a2662`, `8ef39ab`, `4118d44`, `4f02a32`): three-engine browser matrix, axe-core audit plus keyboard and token-contrast checks, backup/restore drill (`scripts/restore-drill.mjs`), load baseline (`scripts/load-baseline.mjs`), runbooks, pilot checklist. Product bugs found and fixed: a `hidden` Save button stayed visible beside Retry (double-submit risk); skip links did nothing inside shadow roots; connected top bar clipped at 360px; invalid toast ARIA; contrast tokens; small targets. Restore finding: executor roles are cluster-level, so a database dump alone does not restore (runbook updated). Load finding: Serializable transactions give 18–35% retryable `409 CONFLICT` for concurrent writers on different projects of one organization, 69–92% on one shared project | All re-run by the lead: suite 1156 pass; lint, typecheck, build, audit clean; matrix 36/36; audit 196 scans, 0 violations; keyboard 16/16 × 3; restore drill pass with negative control detected; load baseline pass; connected lab 41/41. The lead's first audit run failed on a flaky toast check (600 ms toast racing the hover; failed 3 of 7 runs), fixed in the test, then 10/10. The two Docker scripts need OpenSSL on PATH (present in Git Bash, not in PowerShell here). **G6 is NOT accepted.** ≈ 77 min agent time + 45 min verification. See [G6_LOCAL_EVIDENCE_2026-11-14.md](G6_LOCAL_EVIDENCE_2026-11-14.md), [PILOT_ACCEPTANCE_CHECKLIST.md](PILOT_ACCEPTANCE_CHECKLIST.md) |
 
 ## Why the application failed to load
 
@@ -82,8 +86,9 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 | --- | --- | --- |
 | 2 | G4 remainders: ownership transfer, restoring a removed member, single-member personal-data erasure, exports above 3.5 MB; billing needs a commercial decision | 2–3 days |
 | 4 | G5 acceptance: owner supplies an Anthropic key and confirms region/retention and the pending decisions in DECISIONS.md; run `node scripts/ai-eval.mjs --provider anthropic` and review real drafts. G5 part 2 (durable CI evidence ingestion and artifact association) is not built | 1 day with a key; part 2 about 1 week |
-| 5 | G6: cross-browser + screen-reader audit, load, backup/restore drills, runbooks, support owner, release approval | 1–2 weeks, needs real environment and owner decisions |
-| 6 | Cross-browser (Firefox/WebKit via Playwright) run of the existing browser suites | 0.5 day |
+| 5 | G6 acceptance (local part done, task 28): real environment and production identity provider, real Safari/iOS/Android and screen-reader testing, human contrast review, agreed load profile, production-sized restore with recovery targets, rehearsed runbooks, named support owner, release approval | 1–2 weeks once an environment and owners exist |
+| 6 | Decide how clients handle write conflicts within one organization (automatic same-key retry is measured to succeed; the web client's behaviour under conflict is unmeasured) | 1–2 days |
+| 7 | Publish local `main` to GitHub (not pushed; needs the owner's go-ahead) | minutes |
 
 ## How to keep this current
 
