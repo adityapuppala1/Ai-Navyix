@@ -228,11 +228,11 @@ export const kit = (() => {
     const ensureRegion = () => {
       if (region?.isConnected) return;
       region = document.createElement('section'); region.className = 'k-toasts'; region.setAttribute('aria-label', 'Notifications'); region.tabIndex = -1;
-      list = document.createElement('ol'); list.setAttribute('role', 'list'); region.append(list); layer.append(region);
+      list = document.createElement('div'); region.append(list); /* not a list: each toast is its own status/alert live region (aria-required-children) */ layer.append(region);
     };
     const toast = ({ title, description = '', kind = 'info', action, duration = 5000, silent = false } = {}) => {
       ensureRegion();
-      const li = document.createElement('li'), id = nextId('toast');
+      const li = document.createElement('div'), id = nextId('toast');
       li.className = 'k-toast'; li.dataset.kind = kind; li.dataset.state = 'open'; li.id = id;
       li.setAttribute('role', kind === 'bad' ? 'alert' : 'status'); li.setAttribute('aria-atomic', 'true');
       li.innerHTML = `${icon(TONES[kind] || 'info', 18, 'k-toast-ico')}<div class="k-toast-text"><strong>${esc(title)}</strong>${description ? `<p>${esc(description)}</p>` : ''}</div>${action ? `<button type="button" class="btn k-btn k-secondary k-sm" data-k-toast-action>${esc(action.label)}</button>` : ''}<button type="button" class="btn k-btn k-ghost k-sm k-icon-only" data-k-toast-close aria-label="Dismiss notification">${icon('x', 14)}</button><svg class="k-toast-timer" viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="2"/></svg>`;
@@ -274,6 +274,9 @@ export const kit = (() => {
       dlg.showModal();
       const target = (initialFocus && dlg.querySelector(initialFocus)) || dlg.querySelector('[autofocus]') || focusables(dlg.querySelector('.k-dialog-body'))[0] || dlg.querySelector('[data-k-result]:last-child') || dlg.querySelector('[data-k-close]');
       target?.focus();
+      /* A scrollable body with nothing focusable inside must be reachable by keyboard (WCAG 2.1.1). */
+      const scroller = dlg.querySelector('.k-dialog-body');
+      if (scroller && (scroller.scrollHeight > scroller.clientHeight || scroller.scrollWidth > scroller.clientWidth) && !focusables(scroller).length) { scroller.tabIndex = 0; scroller.setAttribute('role', 'region'); scroller.setAttribute('aria-labelledby', labelledBy || titleId); }
       dlg.api = { close: finish, el: dlg };
       openDialog.last = dlg;
     });
@@ -383,6 +386,19 @@ export const kit = (() => {
     listen(shadow, 'focusin', e => { const el = e.target.closest?.('[data-tip]'); if (el && e.target.matches(':focus-visible')) showTip(el); });
     listen(shadow, 'focusout', hideTip); listen(shadow, 'pointerdown', hideTip);
     listen(document, 'keydown', e => { if (e.key === 'Escape' && tip) hideTip(); }, true);
+
+    /* In-page links (skip links, citations) cannot resolve a fragment inside a shadow root: the browser looks in the document and
+       does nothing, so keyboard users never reach the main content. Resolve it in this shadow root and move focus there (WCAG 2.4.1). */
+    listen(shadow, 'click', e => {
+      const link = e.target.closest?.('a[href^="#"]');
+      if (!link || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      let id = link.getAttribute('href').slice(1); try { id = decodeURIComponent(id); } catch { return; }
+      const dest = id && shadow.getElementById?.(id);
+      if (!dest) return;
+      e.preventDefault();
+      if (!dest.hasAttribute('tabindex') && !dest.matches(FOCUSABLE)) dest.tabIndex = -1;
+      dest.focus({ preventScroll: true }); dest.scrollIntoView?.({ block: 'start' });
+    });
 
     /* Tabs, accordion, inline validation. */
     listen(shadow, 'click', e => {

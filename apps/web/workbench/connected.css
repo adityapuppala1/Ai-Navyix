@@ -25,5 +25,5 @@
 .server-shell .alert{overflow-wrap:anywhere}
 [data-pending-controls]{margin-top:16px;padding:14px;border:1px solid color-mix(in srgb,var(--k-warn) 40%,var(--k-line));border-radius:var(--k-radius-s);background:var(--k-warn-soft)}
 @media(max-width:900px){.top-actions .btn.k-ghost span{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}.top-actions .btn.k-ghost{padding:0 10px;min-width:36px}}
-@media(max-width:600px){.server-card{border-radius:16px}.server-card .brand{margin-bottom:28px}}
+@media(max-width:600px){.topbar{flex-wrap:wrap;row-gap:6px}.topbar .top-actions{flex:1 1 auto;flex-shrink:1;justify-content:flex-end}.topbar .breadcrumbs{order:3;flex:1 1 100%}.server-card{border-radius:16px}.server-card .brand{margin-bottom:28px}}
 @media(prefers-reduced-motion:reduce){.server-shell *{animation:none!important;transition:none!important}}

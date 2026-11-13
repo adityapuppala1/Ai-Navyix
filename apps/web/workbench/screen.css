@@ -4,10 +4,11 @@
 .screen *,.screen *::before,.screen *::after{box-sizing:border-box}
 .screen a{color:var(--k-accent)}
 .screen a:focus-visible,.screen summary:focus-visible{outline:2px solid var(--k-accent);outline-offset:3px;border-radius:4px}
-.screen-skip{position:absolute;left:-999px;top:8px;z-index:60;padding:8px 14px;border-radius:var(--k-radius-s);background:var(--k-accent);color:var(--k-accent-ink)}
+.screen-skip{position:absolute;left:-999px;top:8px;z-index:60;display:inline-flex;align-items:center;min-height:32px;padding:8px 14px;border-radius:var(--k-radius-s);background:var(--k-accent);color:var(--k-accent-ink)}
 .screen-skip:focus{left:8px}
 .screen-top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px clamp(14px,3vw,32px);background:color-mix(in srgb,var(--k-bg) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--k-line)}
 .screen-brand{display:flex;align-items:center;gap:10px;color:var(--k-text)!important;text-decoration:none;font:800 15px var(--k-display);letter-spacing:.16em}
+.brand-mark::before{content:"N"}/* decorative glyph kept out of the DOM text so the link's visible label is just NAVYIX (WCAG 2.5.3) */
 .brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--k-mint),var(--k-cobalt));color:var(--k-mint-ink);font:800 16px var(--k-display);letter-spacing:0}
 .screen-top .k-breadcrumb{flex:1 1 auto;min-width:0}
 .screen-top .k-breadcrumb ol{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0;font-size:13px;color:var(--k-muted)}

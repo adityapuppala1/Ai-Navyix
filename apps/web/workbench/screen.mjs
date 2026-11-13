@@ -30,7 +30,7 @@ export class NavyixScreen extends HTMLElement {
     const crumbs = [{ label: 'Workspace', href: '/workspace' }, ...(this.screenKey === 'workspace' ? [] : [{ label: this.screenLabel }])];
     this.shadowRoot.innerHTML = `${sheet('ui-kit.css')}${sheet('screen.css')}${this.screenSheet ? sheet(this.screenSheet) : ''}<div class="root screen" data-theme="${this.theme}">
       <a class="screen-skip" href="#screen-main">Skip to content</a>
-      <header class="screen-top"><a class="screen-brand" href="/workspace" aria-label="Back to Navyix workspace"><span class="brand-mark">N</span><span class="brand-word">NAVYIX</span></a>
+      <header class="screen-top"><a class="screen-brand" href="/workspace" aria-label="Back to Navyix workspace"><span class="brand-mark" aria-hidden="true"></span><span class="brand-word">NAVYIX</span></a>
         ${kit.breadcrumb(crumbs)}
         <div class="screen-tools"><span class="screen-actions" data-slot="actions"></span>${kit.button({ variant: 'ghost', size: 'sm', icon: this.theme === 'dark' ? 'sun' : 'moon', title: this.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', action: 'theme' })}</div>
         <nav class="screen-nav" aria-label="Workspace sections">${this.navLinks()}</nav></header>

@@ -2,7 +2,7 @@
 :host,.root,.kit-layer{
   color-scheme:dark;
   --k-bg:#0a1120;--k-bg-soft:#0d1627;--k-surface:#111b2e;--k-surface-2:#172338;--k-surface-3:#1e2c45;--k-line:#26364f;--k-line-strong:#34486a;
-  --k-text:#eaf1fb;--k-muted:#a3b3c9;--k-faint:#7f92ad;
+  --k-text:#eaf1fb;--k-muted:#a3b3c9;--k-faint:#8394ad;
   --k-mint:#7ee8cf;--k-mint-ink:#06241d;--k-mint-soft:#7ee8cf1f;--k-cobalt:#7aa2ff;--k-cobalt-ink:#06142f;--k-cobalt-soft:#7aa2ff1f;
   --k-good:#8ee9bf;--k-bad:#ff9b96;--k-warn:#f4d27f;--k-info:#8db5ff;
   --k-good-soft:#8ee9bf1a;--k-bad-soft:#ff9b961a;--k-warn-soft:#f4d27f1a;--k-info-soft:#8db5ff1a;
@@ -15,8 +15,8 @@
 :host([data-theme=light]),.root[data-theme=light],.kit-layer[data-theme=light]{
   color-scheme:light;
   --k-bg:#f2f5fa;--k-bg-soft:#e9eef6;--k-surface:#ffffff;--k-surface-2:#eef2f8;--k-surface-3:#e1e8f2;--k-line:#cdd7e5;--k-line-strong:#aab8cd;
-  --k-text:#12233b;--k-muted:#4b5d77;--k-faint:#66788f;
-  --k-mint:#0b7a66;--k-mint-ink:#ffffff;--k-mint-soft:#0b7a6614;--k-cobalt:#2557d6;--k-cobalt-ink:#ffffff;--k-cobalt-soft:#2557d612;
+  --k-text:#12233b;--k-muted:#4b5d77;--k-faint:#556780;
+  --k-mint:#0a735f;--k-mint-ink:#ffffff;--k-mint-soft:#0b7a6614;--k-cobalt:#2557d6;--k-cobalt-ink:#ffffff;--k-cobalt-soft:#2557d612;
   --k-good:#0a6a4a;--k-bad:#a62323;--k-warn:#7a5200;--k-info:#1f4fb8;
   --k-good-soft:#0a6a4a14;--k-bad-soft:#a6232314;--k-warn-soft:#7a520018;--k-info-soft:#1f4fb814;
   --k-shadow-1:0 1px 2px #1b2c4a14;--k-shadow-2:0 8px 24px #1b2c4a1f,0 2px 6px #1b2c4a12;--k-shadow-3:0 24px 70px #1b2c4a38,0 6px 18px #1b2c4a1a;
@@ -27,6 +27,7 @@
 .kit-layer button{font:inherit}
 
 /* Buttons */
+[hidden]{display:none!important}/* author display rules such as .btn must not defeat the hidden attribute (e.g. the original Save button stays hidden while an unconfirmed save awaits retry) */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 15px;border-radius:var(--k-radius-s);border:1px solid var(--k-line);background:var(--k-surface-2);color:var(--k-text);font:600 13px/1.2 var(--k-font);text-decoration:none;white-space:nowrap;cursor:pointer;position:relative;transition:background .16s var(--k-ease),border-color .16s,transform .12s var(--k-ease),box-shadow .16s,filter .16s}
 .btn:hover:not(:disabled){background:var(--k-surface-3);border-color:var(--k-line-strong)}
 .btn:active:not(:disabled){transform:translateY(1px) scale(.985)}
@@ -117,7 +118,7 @@ fieldset{border:1px solid var(--k-line);border-radius:var(--k-radius-s);padding:
 /* Breadcrumb */
 .k-breadcrumb ol{display:flex;align-items:center;flex-wrap:nowrap;gap:0;margin:0;padding:0;list-style:none;min-width:0}
 .k-breadcrumb li{display:flex;align-items:center;min-width:0}.k-breadcrumb li+li::before{content:"/";padding:0 10px;color:var(--k-line-strong)}
-.k-breadcrumb a,.k-breadcrumb .k-linkbtn,.k-breadcrumb span{color:var(--k-muted);text-decoration:none}.k-breadcrumb a:hover,.k-breadcrumb .k-linkbtn:hover{color:var(--k-text)}
+.k-breadcrumb a,.k-breadcrumb .k-linkbtn,.k-breadcrumb span{color:var(--k-muted);text-decoration:none}.k-breadcrumb a,.k-breadcrumb .k-linkbtn{display:inline-flex;align-items:center;min-height:24px}.k-breadcrumb a:hover,.k-breadcrumb .k-linkbtn:hover{color:var(--k-text)}
 .k-breadcrumb b{font-weight:600;color:var(--k-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Tabs / accordion */
@@ -202,7 +203,7 @@ td[aria-selected=true] .k-day{background:var(--k-accent);color:var(--k-accent-in
 
 /* Toasts */
 .k-toasts{position:fixed;z-index:100;right:16px;bottom:16px;width:min(380px,calc(100vw - 32px));pointer-events:none;outline:none}
-.k-toasts ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.k-toasts>div{margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .k-toast{pointer-events:auto;position:relative;display:flex;align-items:flex-start;gap:12px;padding:14px 12px 16px 16px;border-radius:var(--k-radius);background:var(--k-surface);border:1px solid var(--k-line-strong);box-shadow:var(--k-shadow-2);overflow:hidden;animation:k-toast-in .32s var(--k-ease) both}
 .k-toast[data-state=closing]{animation:k-toast-out .2s ease both}
 .k-toast-text{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}.k-toast-text p{margin:3px 0 0;color:var(--k-muted)}
