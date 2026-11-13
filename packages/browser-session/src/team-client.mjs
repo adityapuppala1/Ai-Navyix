@@ -4,7 +4,7 @@ const ROLES = ['ADMIN', 'CONTRIBUTOR', 'REVIEWER', 'VIEWER'];
 const fail = (code, message) => { throw new WorkspaceError(0, code, message); };
 /** Reuses the HttpOnly session/CSRF transport; no identities or roles come from storage. */
 export class ProjectTeamClient {
-  constructor({ fetcher = fetch, uuid = () => crypto.randomUUID(), onSessionLost = () => {} } = {}) {
+  constructor({ fetcher = (...args) => fetch(...args), uuid = () => crypto.randomUUID(), onSessionLost = () => {} } = {}) {
     this.uuid = uuid;
     this.transport = new BrowserWorkspace({ fetcher, uuid, onSessionLost: () => { this.clear(); onSessionLost(); } });
     this.clear();

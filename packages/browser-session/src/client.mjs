@@ -10,7 +10,7 @@ const freeze = value => {
   return value;
 };
 export class BrowserWorkspace {
-  constructor({ fetcher = fetch, uuid = () => crypto.randomUUID(), onSessionLost = () => {} } = {}) {
+  constructor({ fetcher = (...args) => fetch(...args), uuid = () => crypto.randomUUID(), onSessionLost = () => {} } = {}) {
     this.fetcher = fetcher; this.uuid = uuid; this.onSessionLost = onSessionLost; this.generation = 0;
     this.clear();
   }
