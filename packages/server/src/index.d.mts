@@ -54,3 +54,16 @@ export function createLifecycleHandler(options: {
   authenticate: (authorization: string | undefined) => Promise<Principal>;
   onError?: (event: { requestId: string; code: string }) => void;
 }): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;
+export interface AiConfig { provider: string; model: string; fake: boolean; regions: string[]; dailyRequests: number; dailyTokens: number; maxOutputTokens: number; timeoutMs: number }
+export function aiConfig(env: Record<string, string | undefined>): AiConfig | null;
+export interface AiProvider { provider: string; model: string; fake: boolean }
+export function createProvider(config: AiConfig, options?: { fetcher?: typeof fetch }): AiProvider;
+export class FakeProvider implements AiProvider { provider: string; model: string; fake: boolean; constructor(options?: { mode?: string }); }
+export class AnthropicProvider implements AiProvider { provider: string; model: string; fake: boolean; constructor(options: { apiKey: string; model: string; fetcher?: typeof fetch }); }
+export class PrismaAiRepository { constructor(prisma: unknown); assertRuntime(): Promise<void>; }
+export class AiAssistService { constructor(repository: PrismaAiRepository, options: { config: AiConfig; provider: AiProvider }); }
+export function createAiHandler(options: {
+  service: AiAssistService;
+  authenticate: (authorization: string | undefined) => Promise<Principal>;
+  onError?: (event: { requestId: string; code: string }) => void;
+}): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;

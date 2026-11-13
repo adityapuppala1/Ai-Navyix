@@ -15,3 +15,6 @@ export { PrismaInvitationRepository } from './invitation-repository.mjs';
 export { createInvitationHandler } from './invitation-http.mjs';
 export { LifecycleService, PrismaLifecycleRepository } from './lifecycle.mjs';
 export { createLifecycleHandler } from './lifecycle-http.mjs';
+export { AiAssistService, PrismaAiRepository } from './ai-assist.mjs';
+export { aiConfig, createProvider, FakeProvider, AnthropicProvider } from './ai-providers.mjs';
+export { createAiHandler } from './ai-http.mjs';

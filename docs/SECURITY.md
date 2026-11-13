@@ -83,3 +83,10 @@ has only `EXECUTE`. Its executor may switch `Membership.active` and switch proje
 Self-service deletion never deletes; destructive processing is `apps/api/scripts/process-deletion-request.mjs`,
 which refuses RLS-subject logins and requires request ID, `--execute`, `--confirm-slug` and
 `CONFIRM_ORG_DELETION=<org-id>`.
+
+## G5 approved-source AI controls (2026-11-13)
+- Separate `navyix_ai` schema with forced RLS; only `navyix_ai.execute` (SECURITY DEFINER, NOLOGIN non-bypass owner `navyix_ai_executor`, fixed `search_path`, `row_security=on`) touches it. `PrismaAiRepository.assertRuntime` refuses to start otherwise; the runtime role cannot read the tables or assume the executor (live-tested).
+- Authority, approval scope, source selection, size caps and per-organization budgets are enforced in that function before any record is read or anything is sent; approval and project access are re-checked when a run completes.
+- Provider key: only `ANTHROPIC_API_KEY` in the API environment; non-enumerable in config and adapter; provider error bodies are never echoed or logged.
+- Prompt-injection hardening, citation validation and draft labelling: see `docs/AI_ASSIST.md`. These reduce, not eliminate, risk from a real model; real-model behaviour is NOT proven.
+- The fake adapter is refused in production. The operator deletion purge covers `navyix_ai` tables.

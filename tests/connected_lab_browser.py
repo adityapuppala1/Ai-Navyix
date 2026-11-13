@@ -49,6 +49,11 @@ CHECKS: list[tuple[str, str]] = [
     ('lifecycle-foreign-denied', 'G4: Org B owner is denied every org A lifecycle endpoint (members, usage, export, member change, deletion request)'),
     ('usage-screen', 'G4: Usage card shows counts that match PostgreSQL rows'),
     ('export-download', 'G4: Owner export is an actual browser download of org A records only, without invitation token hashes, and is audited'),
+    ('ai-approval-owner', 'G5: Owner approves project sources on the AI drafts screen (fake provider, region and retention recorded and audited)'),
+    ('ai-viewer-denied', 'G5: Viewer cannot create an approval or start a run (server refuses; nothing stored)'),
+    ('ai-contributor-run', 'G5: Contributor runs a gap review with the fake adapter through the UI; the draft is labelled, cites only sent records and is audited'),
+    ('ai-revoke-blocks', 'G5: Owner revokes the approval in the UI; the contributor next run is refused and no run row is added'),
+    ('ai-foreign-denied', 'G5: Org B owner is denied every org A AI endpoint'),
     ('csrf-denied', 'Mutations without the CSRF token, or with a foreign Origin, are rejected and not forwarded'),
     ('bearer-refused', 'A request carrying its own Authorization header is refused by the browser boundary'),
     ('cross-tab-logout', 'Sign out in one tab clears another tab; the cookie is removed and reload stays signed out'),
@@ -210,6 +215,7 @@ class Journey:
                 self.role_journeys()
                 self.foreign_tenant()
                 self.lifecycle_journey()
+                self.ai_journey()
                 self.boundary_checks()
                 self.session_lifecycle()
                 self.check('no-page-errors', lambda: (_ for _ in ()).throw(AssertionError(self.errors)) if self.errors else None)
@@ -738,6 +744,104 @@ class Journey:
             self.out['downloads'].append(target.name)
             return {'bytes': target.stat().st_size, 'projects': len(doc['projects']), 'members': len(doc['members']), 'auditEvents': audited}
         self.check('export-download', export, owner)
+
+    # ---------- G5 approved-source AI (fake adapter only) ----------
+    def open_assistant(self, page):
+        page.goto(self.origin + '/workspace/assistant')
+        page.wait_for_load_state('networkidle')
+        page.locator('navyix-assistant #org').select_option(self.cfg['orgA'])
+        page.locator('navyix-assistant #project').wait_for()
+        page.locator('navyix-assistant #project').select_option(self.project_id)
+        expect(page.locator('navyix-assistant #run-title')).to_be_visible()
+
+    def ai_count(self, table):
+        return int(self.sql(f"SELECT count(*) FROM navyix_ai.{table} WHERE org_id='{self.cfg['orgA']}';"))
+
+    def ai_journey(self):
+        owner, a, pid = self.owner, self.cfg['orgA'], self.project_id
+        state = {}
+
+        def approve():
+            self.open_assistant(owner)
+            expect(owner.get_by_text('Fake provider active', exact=True)).to_be_visible()
+            owner.locator('navyix-assistant #retention').fill('Synthetic lab data; fake adapter, nothing leaves the host')
+            owner.get_by_role('button', name='Approve sources', exact=True).click()
+            expect(owner.locator('navyix-assistant tr[data-approval]')).to_have_count(1)
+            self.shot(owner, 'ai-approval')
+            row = json.loads(self.sql(f"""SELECT json_build_object('id',id,'provider',provider,'model',model,'region',region,'state',state,'sources',sources,'purposes',purposes)
+              FROM navyix_ai.approval WHERE org_id='{a}';"""))
+            assert row['provider'] == 'fake' and row['region'] == 'local' and row['state'] == 'active', row
+            assert self.sql(f"SELECT count(*) FROM \"AuditEvent\" WHERE \"orgId\"='{a}' AND action='ai.approval.create';") == '1'
+            state['approval'] = row['id']
+            return row
+        self.check('ai-approval-owner', approve, owner)
+
+        def viewer():
+            ctx = self.context(); page = self.sign_in(ctx, 'viewerA')
+            body = {'projectId': pid, 'sources': ['requirements'], 'purposes': ['gap_review'], 'provider': 'fake', 'model': 'navyix-fake-deterministic-1', 'region': 'local', 'retention': 'x'}
+            create = self.api(page, 'POST', f'api/orgs/{a}/ai/approvals', body)
+            run = self.api(page, 'POST', f'api/orgs/{a}/ai/projects/{pid}/runs', {'purpose': 'gap_review', 'approvalId': state['approval']})
+            self.open_assistant(page)
+            expect(page.get_by_text('Viewers can read drafts but cannot start runs.', exact=True)).to_be_visible()
+            ui = page.locator('navyix-assistant #approval-form').count()
+            ctx.close()
+            assert create['status'] == 403 and create['code'] == 'ROLE_FORBIDDEN', create
+            assert run['status'] == 403 and run['code'] == 'ROLE_FORBIDDEN', run
+            assert ui == 0 and self.ai_count('approval') == 1 and self.ai_count('run') == 0
+            return {'createApproval': [create['status'], create['code']], 'run': [run['status'], run['code']], 'approvalFormShown': False}
+        self.check('ai-viewer-denied', viewer)
+
+        ctx = self.context(); page = self.sign_in(ctx, 'contributorA')
+
+        def run():
+            self.open_assistant(page)
+            page.get_by_role('button', name='Run review').click()
+            expect(page.locator('navyix-assistant .draft').first).to_be_visible()
+            expect(page.get_by_text('FAKE PROVIDER OUTPUT · AI draft', exact=True)).to_be_visible()
+            links = page.locator('navyix-assistant a.cite').count()
+            assert links >= 1
+            self.shot(page, 'ai-gap-review')
+            trace = json.loads(self.sql(f"""SELECT json_build_object('status',status,'provider',provider,'refs',source_refs,
+              'cited',(SELECT json_agg(DISTINCT c->>'recordId') FROM jsonb_array_elements(output->'suggestions') s, jsonb_array_elements(s->'citations') c),
+              'audit',(SELECT count(*) FROM "AuditEvent" WHERE "orgId"='{a}' AND action='ai.run.complete'))
+              FROM navyix_ai.run WHERE org_id='{a}';"""))
+            sent = {r['recordId'] for r in trace['refs']}
+            assert trace['status'] == 'completed' and trace['provider'] == 'fake' and trace['audit'] == 1, trace
+            assert set(trace['cited']) <= sent, trace
+            self.out['traces']['aiRun'] = {'status': trace['status'], 'sent': sorted(sent), 'cited': trace['cited']}
+            return {'citationLinks': links, **self.out['traces']['aiRun']}
+        self.check('ai-contributor-run', run, page)
+
+        def revoke():
+            self.open_assistant(owner)
+            owner.locator('navyix-assistant tr[data-approval]').get_by_role('button', name='Revoke').click()
+            owner.get_by_role('button', name='Revoke approval', exact=True).click()
+            expect(owner.get_by_text('Approval revoked', exact=True).last).to_be_visible()
+            before = self.ai_count('run')
+            r = self.api(page, 'POST', f'api/orgs/{a}/ai/projects/{pid}/runs', {'purpose': 'gap_review', 'approvalId': state['approval']})
+            assert r['status'] == 403 and r['code'] == 'APPROVAL_UNAVAILABLE', r
+            assert self.ai_count('run') == before
+            assert self.sql(f"SELECT state FROM navyix_ai.approval WHERE id='{state['approval']}';") == 'revoked'
+            return {'nextRun': [r['status'], r['code']], 'runsUnchanged': before}
+        self.check('ai-revoke-blocks', revoke, owner)
+        ctx.close()
+
+        def foreign():
+            fctx = self.context(); fpage = self.sign_in(fctx, 'ownerB')
+            tries = {
+                'status': self.api(fpage, 'GET', f'api/orgs/{a}/ai/status'),
+                'approvals': self.api(fpage, 'GET', f'api/orgs/{a}/ai/approvals?projectId={pid}'),
+                'runs': self.api(fpage, 'GET', f'api/orgs/{a}/ai/projects/{pid}/runs'),
+                'run': self.api(fpage, 'POST', f'api/orgs/{a}/ai/projects/{pid}/runs', {'purpose': 'gap_review', 'approvalId': state['approval']}),
+                'approve': self.api(fpage, 'POST', f'api/orgs/{a}/ai/approvals', {'projectId': pid, 'sources': ['requirements'], 'purposes': ['gap_review'], 'provider': 'fake', 'model': 'navyix-fake-deterministic-1', 'region': 'local', 'retention': 'x'}),
+            }
+            fctx.close()
+            for k, v in tries.items():
+                assert v['status'] == 404, (k, v)
+                assert self.name not in json.dumps(v['data']), (k, 'leak')
+            assert self.ai_count('approval') == 1
+            return {k: [v['status'], v['code']] for k, v in tries.items()}
+        self.check('ai-foreign-denied', foreign)
 
     def boundary_checks(self):
         page = self.owner

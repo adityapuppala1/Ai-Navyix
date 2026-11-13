@@ -88,3 +88,6 @@ hashes, audited). Preview→accept pairs wait 1.3 s because recipient verificati
 Normally automatic. If a run is killed hard, list leftovers with
 `docker ps -a --filter label=io.navyix.connected-lab.run` and remove only those after review; delete
 `.navyix/connected-lab/<runId>/` when the artifacts are no longer needed.
+
+## G5 approved-source AI checks (added 2026-11-13)
+The lab sets `NAVYIX_AI_ENABLED=true`, `NAVYIX_AI_PROVIDER=fake-lab` (deterministic fake adapter; no key, no network provider). Five checks after the G4 journey: `ai-approval-owner` (owner approves sources in the UI; row + audit), `ai-viewer-denied` (viewer cannot approve or run), `ai-contributor-run` (contributor gap review through the UI; FAKE-labelled draft cites only records sent; audited), `ai-revoke-blocks` (owner revokes in the UI; next run 403, no new run row), `ai-foreign-denied` (org B owner 404 on every org A AI endpoint). It does NOT exercise a real model, provider region/retention, or draft quality.

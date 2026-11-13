@@ -8,7 +8,8 @@ const CONNECTED_SECTIONS = [
   { key: 'team', label: 'Team access', icon: 'users', href: '/workspace/team', keywords: 'members roles project access permissions' },
   { key: 'evidence', label: 'GitHub evidence', icon: 'build', href: '/workspace/evidence', keywords: 'github run ci inspect observation' },
   { key: 'history', label: 'Saved observations', icon: 'history', href: '/workspace/evidence/history', keywords: 'evidence history journal captured' },
-  { key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations', keywords: 'invite accept membership code' }
+  { key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations', keywords: 'invite accept membership code' },
+  { key: 'assistant', label: 'AI drafts', icon: 'sparkles', href: '/workspace/assistant', keywords: 'ai assistant gap review explain approval draft' }
 ];
 /** Reuses every existing workflow screen; only transport, lifecycle and wording change. */
 class NavyixConnectedWorkbench extends LocalWorkbench {

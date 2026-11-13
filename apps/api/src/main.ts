@@ -30,6 +30,9 @@ async function bootstrap(): Promise<void> {
   const lifecycleEnabled = process.env.NAVYIX_LIFECYCLE_ENABLED;
   if (lifecycleEnabled && !['true', 'false'].includes(lifecycleEnabled)) throw new Error('NAVYIX_LIFECYCLE_ENABLED must be true or false.');
   if (lifecycleEnabled === 'true' && enabled !== 'true') throw new Error('Organization lifecycle requires the authenticated API.');
+  const aiEnabled = process.env.NAVYIX_AI_ENABLED;
+  if (aiEnabled && !['true', 'false'].includes(aiEnabled)) throw new Error('NAVYIX_AI_ENABLED must be true or false.');
+  if (aiEnabled === 'true' && enabled !== 'true') throw new Error('AI assistance requires the authenticated API.');
   let disconnect: (() => Promise<void>) | undefined;
   try {
     if (enabled === 'true') {
@@ -67,6 +70,17 @@ async function bootstrap(): Promise<void> {
         // Mounted before the ordinary /v1/orgs handler; unrelated routes pass through.
         app.use('/v1', runtime.createLifecycleHandler({
           service: new runtime.LifecycleService(lifecycleRepository),
+          authenticate: runtime.createAuthenticator(config, jose),
+          onError: event => console.error(JSON.stringify(event))
+        }));
+      }
+      // G5 approved-source AI drafts: off unless NAVYIX_AI_ENABLED=true; misconfiguration fails closed.
+      const ai = runtime.aiConfig(process.env);
+      if (ai) {
+        const aiRepository = new runtime.PrismaAiRepository(database);
+        await aiRepository.assertRuntime();
+        app.use('/v1', runtime.createAiHandler({
+          service: new runtime.AiAssistService(aiRepository, { config: ai, provider: runtime.createProvider(ai) }),
           authenticate: runtime.createAuthenticator(config, jose),
           onError: event => console.error(JSON.stringify(event))
         }));

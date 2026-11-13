@@ -59,7 +59,7 @@ export function options(args) {
 }
 
 const REQUIRED = [
-  'apps/api/dist/main.js', 'apps/web/.next/BUILD_ID', 'apps/web/public/workbench/connected.mjs', 'apps/web/public/workbench/members.mjs',
+  'apps/api/dist/main.js', 'apps/web/.next/BUILD_ID', 'apps/web/public/workbench/connected.mjs', 'apps/web/public/workbench/members.mjs', 'apps/web/public/workbench/assistant.mjs',
   'apps/api/prisma/schema.prisma', 'apps/api/prisma/roles.sql', 'apps/api/prisma/browser-roles.sql',
   'apps/api/scripts/bootstrap-organization.mjs', 'tests/connected_lab_browser.py', 'tests/browser_path.py'
 ];
@@ -172,7 +172,9 @@ export function databaseUrls(c, port, caFile) {
 }
 
 const FLAGS = { NAVYIX_API_ENABLED: 'true', NAVYIX_TEAM_ENABLED: 'true', NAVYIX_JOURNAL_ENABLED: 'true',
-  NAVYIX_DIRECTORY_ENABLED: 'true', NAVYIX_INVITATIONS_ENABLED: 'true', NAVYIX_LIFECYCLE_ENABLED: 'true', NAVYIX_GITHUB_ENABLED: 'false' };
+  NAVYIX_DIRECTORY_ENABLED: 'true', NAVYIX_INVITATIONS_ENABLED: 'true', NAVYIX_LIFECYCLE_ENABLED: 'true', NAVYIX_GITHUB_ENABLED: 'false',
+  // G5: the deterministic fake adapter only (refused in production); no provider key exists in the lab.
+  NAVYIX_AI_ENABLED: 'true', NAVYIX_AI_PROVIDER: 'fake-lab' };
 export function apiEnvironment(base, c, { urls, idp, apiPort, caFile }) {
   return { ...base, ...FLAGS, NODE_ENV: 'test', DATABASE_URL: urls.runtime, MIGRATION_DATABASE_URL: '',
     OIDC_ISSUER: idp.issuer, OIDC_JWKS_URL: idp.jwks, OIDC_TOKEN_PROFILE: 'jwt-access', OIDC_AUDIENCE: AUDIENCE,
@@ -265,12 +267,13 @@ export async function execute(root, settings, dependencies = {}) {
   const { run = runProcess, signal, env = process.env, progress = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)),
     makeCredentials = credentials, pickPort = freePort, service = startService, fetchUrl = probe } = dependencies;
   const checks = dependencies.checks ?? prerequisites(root);
-  const report = { schemaVersion: 1, gate: 'G3+G4', scope: 'disposable Keycloak + PostgreSQL, real Nest API and Next production build, Chromium',
+  const report = { schemaVersion: 1, gate: 'G3+G4+G5.1', scope: 'disposable Keycloak + PostgreSQL, real Nest API and Next production build, Chromium',
     startedAt: new Date().toISOString(), status: 'blocked', checks, steps: [], cleanup: { status: 'not-created' },
     notProven: ['Production identity provider (e.g. Cognito) and its claim profile', 'Firefox/WebKit and mobile browsers', 'HTTPS public origin with __Host- cookies behind a real proxy',
       'Load, availability, backup/recovery', 'Container images of the app', 'Real GitHub evidence collection (disabled in the lab)',
       'Expired invitation is simulated by shifting its stored timestamps with administrative SQL (no wall-clock wait)',
-      'Organization deletion processing (operator script) is exercised by the strict integration lab, not this browser journey'] };
+      'Organization deletion processing (operator script) is exercised by the strict integration lab, not this browser journey',
+      'G5 AI drafts use the deterministic fake adapter: no real provider call, model quality or provider retention/region behaviour is exercised'] };
   let c, safeEnv, secrets = [], workDir, completed = false;
   const containers = [];
   const services = [];

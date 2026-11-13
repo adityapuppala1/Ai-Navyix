@@ -209,3 +209,6 @@ type/encoding. Internal errors return a correlation UUID without SQL, tokens or 
 - Cognito access-token claims: https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-access-token.html
 
 These references support library/platform behavior, not validation of this implementation.
+
+## Approved-source AI switch (G5 part 1)
+Migration `202611130009_ai_assist`. Off unless `NAVYIX_AI_ENABLED=true` (requires `NAVYIX_API_ENABLED=true` and, for the default `anthropic` provider, `ANTHROPIC_API_KEY`). Routes under `/v1/orgs/:org/ai/`: `GET status`, `GET|POST approvals`, `POST approvals/:id/revoke`, `GET|POST projects/:p/runs`, `GET projects/:p/runs/:r`, `POST projects/:p/runs/:r/decisions`. Errors: 404 no access, 403 `ROLE_FORBIDDEN`/`APPROVAL_UNAVAILABLE`, 409 `APPROVAL_MISMATCH`/`CONFLICT`/`RUN_PENDING`, 413 `INPUT_TOO_LARGE`, 429 `BUDGET_EXCEEDED`. Details, limits and enablement: `docs/AI_ASSIST.md`.
