@@ -1,6 +1,6 @@
 # Navyix project status
 
-Updated: 13 November 2026, 23:10 IST (session elapsed ≈ 3 h 25 min). Work is now done locally on `main` (previously directly from GitHub).
+Updated: 13 November 2026, 23:45 IST (session elapsed ≈ 4 h). Work is now done locally on `main` (previously directly from GitHub).
 This file is the running tracker: what is done, how long it took, what is next and a labelled estimate for it.
 It records executed evidence only. Estimates are estimates, not commitments. Sequencing stays in
 [DELIVERY_PLAN.md](DELIVERY_PLAN.md).
@@ -11,12 +11,12 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
 | Gates with executed evidence | G1 (build), G2 (database + JOSE), G3 (connected journey) and G4 (customer lifecycle) have their exit evidence below, scoped to local development; none is a production acceptance |
-| Local-session tasks completed (list below) | **24 of 24** |
+| Local-session tasks completed (list below) | **26 of 26** |
 | Ordinary regression suite | 1118 tests: 1109 passed, 0 failed, 9 skipped (integration) — `node scripts/test-workspace.mjs` |
 | Connected lab (real Keycloak, two orgs, roles; G3 + G4) | **36/36 checks passed**, 0 not run (25 G3 + 11 G4; independently reproduced by the lead) |
 | Browser suites (Chromium, offline/component) | workflow 25, connected 22, ui-kit 13, team 35, journal 27, GitHub evidence 28, invitations 24, invitation recovery 22, organization workspace 16, organization directory 19 |
 | Strict lab, disposable PostgreSQL | **All steps passed** including 13 live lifecycle SQL tests (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
-| Dependency audit (`pnpm audit --prod`) | 25 → **1 moderate** (needs NestJS 11) |
+| Dependency audit (`pnpm audit --prod`) | 25 → **0 known vulnerabilities** (overrides + NestJS 11) |
 
 G1 and G2 exit evidence is recorded in the tables below; both are "accepted for this local development scope". Production
 claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito) are untested.
@@ -50,6 +50,8 @@ claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito)
 | 22 | Real product bug fixed: under `next start` every browser-boundary request was rejected with HOST_DENIED (exact-origin check saw Next's internal URL); now evaluated at the configured public origin (`publicOriginRequest`) | Regression test added; commit `52bfaa4`. Trade-off for security review: the handler no longer sees the request's own host (Host/X-Forwarded headers were never trusted; Origin + CSRF checks unchanged) |
 | 23 | Security review of `publicOriginRequest`: one real flaw fixed (a `//host` path could re-base the request off the configured origin; it failed closed) | Regression test; commit `afa773f`; reasoning in SECURITY.md |
 | 24 | G4 customer lifecycle, opt-in `NAVYIX_LIFECYCLE_ENABLED`: member suspend/reactivate/remove with last-owner and self-change protection, usage view, owner-only audited export, deletion *requests* plus a guarded operator script (dry run by default), `/workspace/members` screen, migration `202611130008_customer_lifecycle` (forced RLS). Lab now covers invitation create/accept/replay/revoked/expired through real sign-in | Commit `590dc61`; connected lab 36/36; members browser suite 21/21; see [G4_VALIDATION_2026-11-13.md](G4_VALIDATION_2026-11-13.md). Took ≈ 35 min agent time + 25 min verification. Two lab flakes found during verification and fixed (database readiness probe, duplicate-toast assertion) |
+| 25 | NestJS 10 → 11.2 (config 4, CLI 11); no source changes needed | Audit clean; suite 1109 pass; strict lab 94/94; connected lab 36/36 (re-run by the lead); API image builds. ≈ 8 min agent time + 15 min verification |
+| 26 | Launcher fix: a pnpm warning line was misread as "pnpm not usable", which triggered the `npm install -g pnpm@9.15.9` fallback on the developer machine. Version detection now tolerates warnings and the global-install fallback is removed | `doctor` re-run; note the machine's global pnpm was changed to 9.15.9 by that one run |
 
 ## Why the application failed to load
 
@@ -65,10 +67,7 @@ claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito)
 - **Lint config.** Lint is green because the web lint script now targets source directories. The underlying issues
   remain in `apps/web/eslint.config.mjs` (anonymous default export; a hook blocks editing ESLint configs). Optional
   clean-up for the owner: name the exported array and ignore `next-env.d.ts` there, then widen the script back to `.`.
-- **Remaining audit finding.** One moderate `@nestjs/core` advisory (fixed in NestJS ≥ 11.1.18) needs a NestJS 10 → 11
-  migration (breaking; ~0.5 day plus re-test). The other 24 are resolved by overrides, which are duplicated in
-  `package.json` (`pnpm.overrides`, read by pnpm 9) and `pnpm-workspace.yaml` (read by newer pnpm). Revisit overrides
-  when upgrading frameworks.
+- **Overrides.** Transitive-dependency overrides live in `package.json` (`pnpm.overrides`) and `pnpm-workspace.yaml`; newer pnpm reads only the latter. Whether any can now be dropped is untested. NestJS 12 exists; the API stays on 11.
 - **Known environment quirk.** `pnpm install` can crash in some subshells (`readStream must be readable`, an
   `opencollective` postinstall); use `CI=1` or `--ignore-scripts` + `db:generate`.
 - **Docker Desktop publishes ports 3000, 8000 and 8443 for another project.** Navyix avoids them automatically.
@@ -80,7 +79,6 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 
 | Next | What | Estimate |
 | --- | --- | --- |
-| 1 | NestJS 10 → 11 migration to clear the last audit finding | 0.5 day |
 | 2 | G4 remainders: ownership transfer, restoring a removed member, single-member personal-data erasure, exports above 3.5 MB; billing needs a commercial decision | 2–3 days |
 | 4 | G5: approved-source AI (requirement gap review, readiness explanation) behind explicit approval records; durable evidence ingestion | 1–2 weeks; needs provider/region/retention decisions |
 | 5 | G6: cross-browser + screen-reader audit, load, backup/restore drills, runbooks, support owner, release approval | 1–2 weeks, needs real environment and owner decisions |
