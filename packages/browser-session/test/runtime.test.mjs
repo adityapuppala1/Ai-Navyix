@@ -128,3 +128,11 @@ test('publicOriginRequest re-bases the internal Next URL onto the configured ori
   assert.equal(publicOriginRequest(new Request('http://localhost:3000/workspace'), 'http://127.0.0.1:8080').url, 'http://127.0.0.1:8080/workspace');
   assert.throws(() => publicOriginRequest(new Request('http://localhost/x'), 'https://navyix.example/path'), TypeError);
 });
+test('publicOriginRequest keeps network-path-like paths on the configured origin', () => {
+  for (const path of ['//evil.example/api/browser/session', '//evil.example:443/api/browser/session?x=1', '/\\evil.example/a']) {
+    const rebased = new URL(publicOriginRequest(new Request(`http://localhost:3000${path}`), 'https://navyix.example').url);
+    assert.equal(rebased.origin, 'https://navyix.example', path);
+  }
+  assert.equal(publicOriginRequest(new Request('http://localhost:3000//evil.example/x?y=1'), 'https://navyix.example').url,
+    'https://navyix.example//evil.example/x?y=1');
+});

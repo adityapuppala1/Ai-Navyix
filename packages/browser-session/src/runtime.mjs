@@ -66,7 +66,12 @@ export function publicOriginRequest(request, origin) {
   const configured = new URL(origin);
   if (configured.origin !== origin) throw new TypeError('Expected a configured origin.');
   const source = new URL(request.url);
-  const target = new URL(source.pathname + source.search, configured);
+  // Assign path/query as components: resolving `pathname` as a relative reference would turn a `//host/...`
+  // path into a network-path reference and move the request off the configured origin.
+  const target = new URL(configured.origin);
+  target.pathname = source.pathname;
+  target.search = source.search;
+  if (target.origin !== configured.origin) throw new TypeError('Request left the configured origin.');
   const init = { method: request.method, headers: request.headers, redirect: 'manual', signal: request.signal };
   if (!['GET', 'HEAD'].includes(request.method) && request.body) Object.assign(init, { body: request.body, duplex: 'half' });
   return new Request(target, init);
