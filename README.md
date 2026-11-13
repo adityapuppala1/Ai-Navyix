@@ -4,6 +4,39 @@ Navyix connects requirements, design decisions, builds, test evidence and explai
 assessments. It includes a **working local workflow** and an **opt-in server-side workflow implementation**
 inside the existing Next.js/NestJS/PostgreSQL foundation. It is **not a production-ready multi-tenant SaaS**.
 
+## One-click local run (Windows, macOS, Linux)
+
+Prerequisite: Node.js 22.16+ (on Windows `setup.cmd` tries `winget` if Node is missing). Everything else is
+checked and installed for you.
+
+| Action | Windows | macOS / Linux | Any OS |
+| --- | --- | --- | --- |
+| Install prerequisites + dependencies | `setup.cmd` | `./navyix.sh setup` | `node scripts/navyix.mjs setup` |
+| Start web + API | `start.cmd` | `./navyix.sh start` | `node scripts/navyix.mjs start` |
+| Stop | `stop.cmd` | `./navyix.sh stop` | `node scripts/navyix.mjs stop` |
+| Status / restart / diagnostics | | `./navyix.sh status` | `node scripts/navyix.mjs status\|restart\|doctor` |
+
+(`pnpm app:setup`, `app:start`, `app:stop` and `app:status` are equivalent shortcuts.)
+
+- **Setup** checks Node, provisions pnpm (corepack, then `npm i -g`, then `npx`), checks registry reachability,
+  creates `.env` from `.env.example` (local development values only), installs dependencies, generates the Prisma
+  client and syncs the workbench assets. A failed install is retried automatically: frozen/normal install, then
+  lockfile refresh, then `pnpm store prune`, then a clean `node_modules` force install.
+- **Start** runs the Next.js web app (preferred port 3000) and the NestJS API (preferred port 4000) as **one
+  instance per checkout**. A second `start` reports the running instance instead of launching another; a lock
+  prevents two simultaneous starts. If a preferred port is taken (IPv4, any-address or IPv6), the next free port
+  is chosen and printed. If startup fails it inspects the logs and retries with a fix: new ports, reinstall
+  for missing modules, or Prisma regeneration.
+- **Stop** terminates the whole process tree for both services. Runtime state, PIDs and logs live in
+  `.navyix/` (git-ignored); logs are in `.navyix/logs/`.
+- The default API mode (`NAVYIX_API_ENABLED` unset) needs **no database**. `doctor` checks the database
+  port only if you enable the API. The launcher never migrates a database, creates a branch, dispatches CI or deploys.
+
+Measured on a Windows machine (Node 24, pnpm 9.15.9): setup, start, a refused second start, port fallback
+(3000 was occupied, web moved to 3001), HTTP 200 on `/` and `/workspace`, `/v1/health` returning `ok`, and a
+clean stop. `node scripts/test-workspace.mjs`: 1059 passed, 0 failed, 8 skipped (integration gates that need a
+real database/IdP). The macOS/Linux wrapper and the winget Node install path are untested.
+
 ## Try the actual workflow now
 
 Node.js 22+ is enough; no package download, database or API key is required for the local preview:
@@ -125,7 +158,7 @@ See [AGENTS.md](AGENTS.md).
 
 ## Read next
 
-[Local workflow](docs/LOCAL_WORKFLOW.md) · [Server workflow](docs/SERVER_WORKFLOW.md) ·
+**[Project status & next tasks](docs/PROJECT_STATUS.md)** · [Local workflow](docs/LOCAL_WORKFLOW.md) · [Server workflow](docs/SERVER_WORKFLOW.md) ·
 [Implementation plan](docs/IMPLEMENTATION_PLAN.md) · [Security/RBAC](docs/SECURITY.md) ·
 [UI/UX](docs/UX_SYSTEM.md) · [Foundation validation](docs/FOUNDATION_VALIDATION.md)
 

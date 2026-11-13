@@ -14,4 +14,6 @@ coverage/
 # Generated from canonical workbench sources
 apps/web/public/workbench/
 test-artifacts/
+.navyix/
+graphify-out/
 __pycache__/

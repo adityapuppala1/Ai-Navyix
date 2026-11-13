@@ -7,6 +7,10 @@
     "node": ">=22.16.0"
   },
   "scripts": {
+    "app:setup": "node scripts/navyix.mjs setup",
+    "app:start": "node scripts/navyix.mjs start",
+    "app:stop": "node scripts/navyix.mjs stop",
+    "app:status": "node scripts/navyix.mjs status",
     "dev": "pnpm --parallel --filter @navyix/web --filter @navyix/api dev",
     "build": "pnpm --filter @navyix/policy build && pnpm --filter @navyix/api build && pnpm --filter @navyix/web build",
     "typecheck": "pnpm --filter @navyix/policy typecheck && pnpm --filter @navyix/api typecheck && pnpm --filter @navyix/web typecheck",

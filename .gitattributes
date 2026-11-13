@@ -1,0 +1,13 @@
+# Normalize line endings so the same checkout works on Windows, macOS and Linux.
+* text=auto
+*.sh text eol=lf
+*.mjs text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile text eol=lf
+*.sql text eol=lf
+pnpm-lock.yaml text eol=lf -diff
+*.png binary
+*.wasm binary
