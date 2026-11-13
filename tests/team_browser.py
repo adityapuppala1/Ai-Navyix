@@ -96,10 +96,10 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
     }""")
     sources=[]
     for path in [paths['/workbench/client.mjs'],paths['/workbench/team-client.mjs'],paths['/workbench/team.mjs']]:
-      code=path.read_text();code='\n'.join(line for line in code.splitlines() if not line.startswith('import '));code=code.replace('export class ','class ')
+      code=path.read_text(encoding='utf-8');code='\n'.join(line for line in code.splitlines() if not line.startswith('import '));code=code.replace('export class ','class ')
       if path.name=='client.mjs':code+='\nwindow.BrowserWorkspace=BrowserWorkspace;window.WorkspaceError=WorkspaceError;'
       if path.name=='team-client.mjs':code+='\nwindow.ProjectTeamClient=ProjectTeamClient;'
-      code=code.replace('<link rel="stylesheet" href="/workbench/team.css">','<style>'+paths['/workbench/team.css'].read_text()+'</style>')
+      code=code.replace('<link rel="stylesheet" href="/workbench/team.css">','<style>'+paths['/workbench/team.css'].read_text(encoding='utf-8')+'</style>')
       sources.append('(function(){'+code+'})();')
     for source in sources:page.add_script_tag(content=source)
    else:

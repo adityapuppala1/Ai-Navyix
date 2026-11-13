@@ -8,3 +8,14 @@
 @media(max-width:760px){.site-header{padding:20px}.site-header nav{gap:12px}.site-header nav>a:not(.nav-cta){display:none}.hero{padding:55px 20px}.hero h1{font-size:clamp(45px,10vw,65px)}.hero-art{height:320px}.feature-grid,.principles{grid-template-columns:1fr}.section-wrap{padding:55px 22px}.footer{padding:25px;flex-wrap:wrap}.app-sidebar{position:fixed;z-index:30;inset:0 auto 0 0;transform:translateX(-105%);transition:transform .22s;box-shadow:20px 0 60px #0007}.app-sidebar.is-open{transform:translateX(0)}.mobile-menu,.mobile-close{display:grid}.mobile-overlay{display:block;position:fixed;z-index:20;inset:0;background:#0009;border:0}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-title{align-items:flex-start;flex-direction:column}.workspace-title h1{font-size:30px}.app-main{padding:25px 15px}.app-topbar{padding:0 12px}.workspace-panel,.detail-panel{padding:16px}.crumb{font-size:11px}}
 @media(max-width:430px){.hero-art{height:270px}.floating-chip{display:none}.metric-card{padding:15px;min-height:125px}.metric-card strong{font-size:29px}.criteria-icon{display:none}.criterion{gap:8px}.tag-muted{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Shared visual language with the workbench (ui-kit.css tokens): mint + cobalt on navy graphite. */
+:root{--bg:#0a1120;--surface:#111b2e;--border:#26364f;--muted:#a3b3c9;--text:#eaf1fb;--teal:#7ee8cf;--cobalt:#7aa2ff;--font-display:"Space Grotesk","DM Sans",system-ui,sans-serif}
+body{font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+h1,h2,h3,.wordmark{font-family:var(--font-display)}
+.button.primary,.nav-cta{transition:transform .2s,box-shadow .2s}.button.primary:hover{box-shadow:0 8px 24px #7ee8cf33}
+.feature-card{transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .25s}.feature-card:hover{transform:translateY(-3px);border-color:#34486a}
+.ws-subnav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 24px;border-bottom:1px solid var(--border);background:#0d1627}
+.ws-subnav a{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--border);border-radius:99px;font-size:13px;color:var(--muted)}
+.ws-subnav a:hover{color:var(--text);border-color:#34486a;background:#172338}
+.ws-subnav a[aria-current=page]{color:#06241d;background:var(--teal);border-color:transparent}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

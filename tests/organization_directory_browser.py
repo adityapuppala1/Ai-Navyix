@@ -10,8 +10,8 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-    client = (root/'packages/browser-session/src/organization-client.mjs').read_text().replace('export class ', 'class ')
-    component = (root/'apps/web/workbench/organization-picker.mjs').read_text()
+    client = (root/'packages/browser-session/src/organization-client.mjs').read_text(encoding='utf-8').replace('export class ', 'class ')
+    component = (root/'apps/web/workbench/organization-picker.mjs').read_text(encoding='utf-8')
     component = '\n'.join(line for line in component.splitlines() if not line.startswith('import '))
     checks = []; errors = []
     def check(label, value):

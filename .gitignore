@@ -17,3 +17,4 @@ test-artifacts/
 .navyix/
 graphify-out/
 __pycache__/
+test-results/

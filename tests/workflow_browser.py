@@ -34,6 +34,10 @@ def project(page):
     return state(page)['projects'][0]
 
 def nav(page, view):
+    toggle = page.locator('#nav-toggle')
+    if toggle.is_visible():  # mobile/tablet: navigation lives in a drawer
+        if toggle.get_attribute('aria-expanded') != 'true':
+            toggle.click()
     page.locator(f'[data-action="nav"][data-view="{view}"]').click()
 
 def submit(page, name='Save record'):
@@ -57,14 +61,14 @@ with sync_playwright() as pw:
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     if args.offline:
-        domain = (ROOT / 'packages/workflow/src/workflow.mjs').read_text()
-        storage = (ROOT / 'packages/workflow/src/storage.mjs').read_text()
-        app = (ROOT / 'apps/web/workbench/app.mjs').read_text()
-        source = '\n'.join(re.sub(r'^export ', '', s, flags=re.M) for s in (domain, storage))
+        domain = (ROOT / 'packages/workflow/src/workflow.mjs').read_text(encoding='utf-8')
+        storage = (ROOT / 'packages/workflow/src/storage.mjs').read_text(encoding='utf-8')
+        app = (ROOT / 'apps/web/workbench/app.mjs').read_text(encoding='utf-8')
+        source = '\n'.join(re.sub(r'^export ', '', s, flags=re.M) for s in (domain, storage, (ROOT / 'apps/web/workbench/ui-kit.mjs').read_text(encoding='utf-8')))
         source += '\n' + re.sub(r'^import .*?;\n', '', app, flags=re.M)
         source = source.replace('import.meta.url', "'http://127.0.0.1:4173/app.mjs'")
         source = re.sub(r'<link rel="stylesheet" href="\$\{new URL\(.*?\)\.href\}">', '', source)
-        css = (ROOT / 'apps/web/workbench/workbench.css').read_text()
+        css = (ROOT / 'apps/web/workbench/ui-kit.css').read_text(encoding='utf-8') + (ROOT / 'apps/web/workbench/workbench.css').read_text(encoding='utf-8')
         page.set_content('<!doctype html><html lang="en"><head><title>Navyix browser checks</title></head><body></body></html>')
         page.add_style_tag(content='body{margin:0}')
         page.add_script_tag(content=source)

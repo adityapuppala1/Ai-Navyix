@@ -11,10 +11,10 @@ parser.add_argument('--browser', default='/usr/bin/chromium')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-css = (root/'apps/web/workbench/evidence.css').read_text()
+css = (root/'apps/web/workbench/evidence.css').read_text(encoding='utf-8')
 sources = []
 for path in ['packages/browser-session/src/client.mjs', 'packages/browser-session/src/evidence-client.mjs', 'apps/web/workbench/evidence.mjs']:
-    text = (root/path).read_text()
+    text = (root/path).read_text(encoding='utf-8')
     text = '\n'.join(line for line in text.splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
     if path.endswith('evidence.mjs'):
         text = text.replace('<link rel="stylesheet" href="/workbench/evidence.css">', '<style>'+css+'</style>')

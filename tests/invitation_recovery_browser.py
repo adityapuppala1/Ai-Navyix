@@ -6,7 +6,7 @@ import argparse, json, shutil
 from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 def source(path):
-    return '\n'.join(line for line in (ROOT/path).read_text().splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
+    return '\n'.join(line for line in (ROOT/path).read_text(encoding='utf-8').splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--artifacts', default='test-results/invitation-recovery')
@@ -46,7 +46,7 @@ def main():
         ''')
         page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/client.mjs')+';window.BrowserWorkspace=BrowserWorkspace;})();')
         page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/invitation-client.mjs')+';window.InvitationClient=InvitationClient;})();')
-        ui = source('apps/web/workbench/invitations.mjs').replace('<link rel="stylesheet" href="/workbench/invitations.css">', '<style>'+(ROOT/'apps/web/workbench/invitations.css').read_text()+'</style>')
+        ui = source('apps/web/workbench/invitations.mjs').replace('<link rel="stylesheet" href="/workbench/invitations.css">', '<style>'+(ROOT/'apps/web/workbench/invitations.css').read_text(encoding='utf-8')+'</style>')
         page.add_script_tag(content='(()=>{'+ui+'})();')
         page.evaluate("()=>{window.app=document.createElement('navyix-invitations');document.body.append(app);}")
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('id(1)'))

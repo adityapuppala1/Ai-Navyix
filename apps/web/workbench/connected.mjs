@@ -53,6 +53,9 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
     this.channel?.close(); clearTimeout(this.expiryTimer); this.api.generation++; this.api.clear(); super.disconnectedCallback();
   }
   get store() { throw new Error('Local storage is disabled in the connected workspace.'); }
+  get localMode() { return false; }
+  // Interface preferences (theme, motion) never touch the local-preview store; session storage keeps them for this tab only.
+  prefsBackend() { return sessionStorage; }
   get project() { return this.api.project; }
   assessment(stage = this.stage) {
     const value = this.api.readiness[stage];
@@ -119,12 +122,17 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
     if (!this.root) return;
     this.root.dataset.theme = this.theme;
     if (this.phase !== 'ready') {
-      const state = this.phase;
-      this.root.innerHTML = `<main class="server-shell"><section class="server-card"><a class="brand" href="/">NAVYIX</a><div class="eyebrow">DESIGN / BUILD / TEST / READINESS</div><h1>Your delivery story.<br><em>One connected workspace.</em></h1>
+      const state = this.phase, ui = this.kit, ic = (name, size = 18) => ui ? ui.icon(name, size) : '';
+      const failedLogin = new URLSearchParams(location.search).get('login') === 'failed';
+      const message = this.error || (failedLogin ? 'Sign-in was not completed. Please try again.' : '');
+      const copy = { loading: ['Connecting', 'Checking your session and workspace…', 'loader'], signedout: [message && /expired/i.test(message) ? 'Session expired' : 'Sign in', 'Use the account provisioned by your administrator.', 'shield'], organization: ['Choose an organization', 'Pick the organization whose workspace you want to open.', 'building'], error: ['We could not open the workspace', 'Your saved work is unchanged. Retry, or switch organization.', 'alert'] }[state] || ['Workspace', '', 'info'];
+      const banner = message ? (ui ? ui.alert({ tone: 'bad', role: 'alert', body: escape(message) }).replace('class="k-alert k-tone-bad"', 'class="alert error k-alert k-tone-bad"') : `<div class="alert error" role="alert">${escape(message)}</div>`) : '';
+      this.root.innerHTML = `<main class="server-shell"><section class="server-card"><a class="brand" href="/"><span class="brand-mark">N</span>NAVYIX</a><div class="eyebrow">DESIGN / BUILD / TEST / READINESS</div><h1>Your delivery story.<br><em>One connected workspace.</em></h1>
         <p>Work with your organization’s server records. Local preview data is never uploaded automatically.</p>
-        ${this.error || new URLSearchParams(location.search).get('login') === 'failed' ? `<div class="alert error" role="alert">${escape(this.error || 'Sign-in was not completed. Please try again.')}</div>` : ''}
-        ${state === 'loading' ? '<p role="status">Checking your session and workspace…</p>' : state === 'signedout' ? '<form action="/api/browser/login" method="post"><button class="btn primary" type="submit">Sign in with your organization →</button></form><small>Use the account provisioned by your administrator. No token paste or password is collected here.</small>' : state === 'organization' ? this.hasAttribute('organization-picker') ? '<navyix-organization-picker></navyix-organization-picker>' : '<form id="organization-form"><label class="field">Organization ID<input name="orgId" required autocomplete="off" placeholder="Organization UUID from your administrator" maxlength="36"></label><button class="btn primary" type="submit">Connect workspace →</button></form><small>Knowing this ID does not grant access. The server checks your membership.</small>' : (this.api.pending ? '<button class="btn primary" data-action="retry-save">Retry same save</button>' : '<button class="btn primary" data-action="reload">Retry connection</button><button class="btn" data-action="organization">Switch organization</button>')}
-        ${this.api.authenticated ? '<button class="btn" data-action="logout">Sign out</button>' : ''}<div class="server-boundary">Server sign-in · advisory readiness · approved access only</div></section></main>`;
+        <div class="server-state" data-state="${state}"><span class="server-state-ico">${ic(copy[2], 20)}</span><div><strong>${copy[0]}</strong><small>${copy[1]}</small></div></div>
+        ${banner}
+        ${state === 'loading' ? `<p role="status" class="server-loading">Checking your session and workspace…</p>${ui ? ui.skeleton('text', 2) : ''}` : state === 'signedout' ? '<form action="/api/browser/login" method="post"><button class="btn primary k-lg" type="submit">Sign in with your organization →</button></form><small>Use the account provisioned by your administrator. No token paste or password is collected here.</small>' : state === 'organization' ? this.hasAttribute('organization-picker') ? '<navyix-organization-picker></navyix-organization-picker>' : '<form id="organization-form"><label class="field">Organization ID<input name="orgId" required autocomplete="off" placeholder="Organization UUID from your administrator" maxlength="36"></label><button class="btn primary" type="submit">Connect workspace →</button></form><small>Knowing this ID does not grant access. The server checks your membership.</small>' : (this.api.pending ? '<button class="btn primary" data-action="retry-save">Retry same save</button>' : '<button class="btn primary" data-action="reload">Retry connection</button><button class="btn" data-action="organization">Switch organization</button>')}
+        ${this.api.authenticated ? '<button class="btn k-ghost" data-action="logout">Sign out</button>' : ''}<div class="server-boundary">Server sign-in · advisory readiness · approved access only</div></section></main>`;
       this.root.querySelector('navyix-organization-picker')?.configure(this.api);
       this.root.querySelector('#organization-form')?.addEventListener('submit', async event => {
         event.preventDefault(); if (this.busy) return; this.setBusy(true);
@@ -145,7 +153,7 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
     this.root.querySelectorAll('.all-clear p').forEach(el => { el.textContent = 'This is a server-calculated advisory result, not authorization to deploy.'; });
     const controls = this.root.querySelector('.top-actions');
     for (const [action, text] of [['reload','Refresh'],['organization','Switch organization'],['logout','Sign out']]) {
-      const b = document.createElement('button'); b.className = 'btn'; b.dataset.action = action; b.textContent = text; controls?.append(b);
+      const b = document.createElement('button'); b.className = 'btn k-ghost'; b.dataset.action = action; b.innerHTML = (this.iconHtml?.(({ reload: 'refresh', organization: 'building', logout: 'logout' })[action], 14) ?? '') + `<span>${text}</span>`; controls?.append(b);
     }
     this.renderAlert();
   }

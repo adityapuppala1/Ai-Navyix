@@ -23,7 +23,7 @@ let dropAfterCommit = false, clockOffset = 0, handle, origin;
 const calls = [];
 const assets = new Map([
   ['app.mjs', 'apps/web/workbench/app.mjs'], ['connected.mjs', 'apps/web/workbench/connected.mjs'],
-  ['connected.css', 'apps/web/workbench/connected.css'], ['workbench.css', 'apps/web/workbench/workbench.css'],
+  ['connected.css', 'apps/web/workbench/connected.css'], ['workbench.css', 'apps/web/workbench/workbench.css'], ['ui-kit.mjs', 'apps/web/workbench/ui-kit.mjs'], ['ui-kit.css', 'apps/web/workbench/ui-kit.css'],
   ['client.mjs', 'packages/browser-session/src/client.mjs'], ['workflow.mjs', 'packages/workflow/src/workflow.mjs'],
   ['storage.mjs', 'packages/workflow/src/storage.mjs']
 ]);

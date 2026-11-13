@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 def source(name):
-    s=(ROOT/name).read_text()
+    s=(ROOT/name).read_text(encoding='utf-8')
     s='\n'.join(x for x in s.splitlines() if not x.startswith('import '))
     return s.replace('export class ','class ').replace("import.meta.url", "'https://offline.test/workbench/connected.mjs'")
 

@@ -10,10 +10,10 @@ args = parser.parse_args()
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
 parts=[]
 for rel in ['packages/browser-session/src/client.mjs','packages/browser-session/src/journal-client.mjs','apps/web/workbench/journal.mjs']:
-    s=(ROOT/rel).read_text()
+    s=(ROOT/rel).read_text(encoding='utf-8')
     s='\n'.join(line for line in s.splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
     if rel.endswith('journal.mjs'):
-        s=s.replace('<link rel="stylesheet" href="/workbench/journal.css">','<style>'+(ROOT/'apps/web/workbench/journal.css').read_text()+'</style>')
+        s=s.replace('<link rel="stylesheet" href="/workbench/journal.css">','<style>'+(ROOT/'apps/web/workbench/journal.css').read_text(encoding='utf-8')+'</style>')
     parts.append(s)
 fixture=r'''
 if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}});

@@ -10,3 +10,18 @@ Responsive shell, sidebar/drawer, breadcrumb, search/command, tabs, sortable acc
 Three.js/React Three Fiber for optional hero and meaningful dependency visuals; progressive WebGL enhancement with CSS/SVG fallback. Honor reduced motion, slower devices, keyboard and touch. Do not use WebGL for tables or forms. Motion reflects interaction hierarchy; never communicates readiness through animation alone.
 ## Quality
 Mobile 320px+, touch tablet, laptop, ultrawide. Target WCAG 2.2 AA, color contrast, focus, 200% zoom, text equivalents, screen-reader and keyboard tests. Validate Chrome, Edge, Firefox, Safari, iOS Safari and Android Chrome. Set realistic performance budgets and profile on devices.
+
+## Component system (implemented kit)
+Canonical sources: `apps/web/workbench/ui-kit.mjs` (single `kit` export, no dependencies) and `ui-kit.css` (tokens and component styles). Behaviour and ARIA follow Radix UI / shadcn/ui / Sonner / Base UI patterns; nothing is installed. Output never uses inline `style` attributes (CSP `style-src 'self'`); geometry is set through the CSSOM. Icons are inline lucide-style SVG paths.
+
+**Tokens** (CSS variables on `.root`, `.kit-layer`, `:host`; light theme via `[data-theme=light]`): `--k-bg`, `--k-surface(-2/-3)`, `--k-line`, `--k-text`, `--k-muted`, `--k-mint` (primary accent), `--k-cobalt` (secondary), `--k-good/bad/warn/info`, `--k-radius*`, `--k-shadow-1..3`, `--k-font` (DM Sans/system), `--k-display` (Space Grotesk/system), `--k-ease`.
+
+**Components**: Button (variants, sizes, loading, icon-only), Input/Textarea/Select/Checkbox/Switch/Field (label, hint, inline error), Date field + calendar popover, Card, Badge/status chip (icon + text), Alert, Toast (stack, auto-dismiss, action, pause on hover/focus, `role=status|alert`), Dialog, AlertDialog (`confirm`), Drawer, Popover, Tooltip, Dropdown menu with submenus, Tabs, Accordion, Data table (search, sortable headers with `aria-sort`, pagination with page size, empty/no-match states, sticky header), Breadcrumb, Skeleton, Empty state, Progress, Gauge, Avatar, Command palette.
+
+**Shell**: collapsible sidebar with grouped nav and tooltips when collapsed (mobile: off-canvas drawer with scrim), top bar with breadcrumb, search trigger, notifications popover, theme toggle and account menu, plus a Universal Search / Command Palette.
+
+**Keyboard shortcuts**: `Ctrl/Cmd+K` or `/` search; `?` shortcut help; `g o/r/d/b/t/e/h` go to Overview/Requirements/Design/Builds/Tests/Readiness/History; `g l` toggle theme; `[` collapse sidebar; `Esc` closes any overlay. Menus: arrow keys, Home/End, type-ahead, Right/Left for submenus. Tabs: arrows/Home/End. Calendar: arrows, PageUp/PageDown, Home/End, Enter.
+
+**Motion rules**: motion is limited to enter/exit of overlays, view transitions, staggered list reveal, skeleton shimmer, gauge/progress draw and count-up. It is never the only carrier of meaning (status always has a text word). `prefers-reduced-motion` and the in-app "Reduce motion" preference disable all non-essential animation; toasts then dismiss without exit animation.
+
+**Verification status**: see the test files `scripts/test/ui-kit.test.mjs` (pure logic, Node) and `tests/ui_kit_browser.py` (Chromium DOM behaviour). Cross-browser, assistive-technology and formal WCAG audits have not been performed. The team, evidence, evidence-history, invitations and organization-picker screens have not yet been migrated to the kit.

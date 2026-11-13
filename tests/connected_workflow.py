@@ -73,15 +73,15 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             if offline:
                 import re
                 parts = []
-                paths = ["packages/workflow/src/workflow.mjs", "packages/workflow/src/storage.mjs",
+                paths = ["packages/workflow/src/workflow.mjs", "packages/workflow/src/storage.mjs", "apps/web/workbench/ui-kit.mjs",
                     "tests/fixtures/offline-workspace.mjs", "packages/browser-session/src/client.mjs",
                     "apps/web/workbench/app.mjs", "apps/web/workbench/connected.mjs"]
                 for name in paths:
-                    text = (ROOT/name).read_text()
+                    text = (ROOT/name).read_text(encoding='utf-8')
                     text = re.sub(r"^import .*?;\n", "", text, flags=re.M)
                     text = re.sub(r"^export (?=(const|class|function))", "", text, flags=re.M)
                     # Only replace module stylesheet URLs. Logic and DOM remain production sources.
-                    text = re.sub(r"new URL\('\./(?:workbench|connected)\.css', import.meta.url\)\.href", "'data:text/css,'", text)
+                    text = re.sub(r"new URL\('\./(?:workbench|connected|ui-kit)\.css', import.meta.url\)\.href", "'data:text/css,'", text)
                     parts.append(text)
                 parts.append("const app=document.createElement('navyix-connected-workbench');app.download=(value,name)=>window.__offline.downloads.push({value,name});document.body.append(app);")
                 script = "\n".join(parts).replace('</script', '<\\/script')
@@ -147,7 +147,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             else:
                 with page.expect_download() as info:
                     page.get_by_role("button", name="Download report template", exact=True).click()
-                template = json.loads(Path(info.value.path()).read_text())
+                template = json.loads(Path(info.value.path()).read_text(encoding='utf-8'))
             assert template["results"][0]["status"] == "skipped"
             checks.append("template export payload contains skipped results and the exact target" if offline else "real browser download returns a revision-specific skipped-result template")
             def import_result(status, run_id):
@@ -177,7 +177,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             else:
                 with page.expect_download() as info:
                     page.get_by_role("button", name="Export snapshot").click()
-                snapshot = json.loads(Path(info.value.path()).read_text())
+                snapshot = json.loads(Path(info.value.path()).read_text(encoding='utf-8'))
             assert snapshot["status"] == "Ready" and snapshot["artifactDigest"] == template["artifactDigest"]
             checks.append("passing retest and exported assessment preserve the exact target")
 
