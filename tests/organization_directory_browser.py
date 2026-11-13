@@ -2,6 +2,9 @@
 from pathlib import Path
 import argparse, json, re, shutil
 from playwright.sync_api import sync_playwright
+sys_path_fix = __import__('sys').path.insert(0, str(Path(__file__).resolve().parent))
+from browser_path import launch_options
+from offline_bundle import bundle, inject_css
 
 def main():
     parser = argparse.ArgumentParser()
@@ -10,16 +13,12 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-    client = (root/'packages/browser-session/src/organization-client.mjs').read_text(encoding='utf-8').replace('export class ', 'class ')
-    component = (root/'apps/web/workbench/organization-picker.mjs').read_text(encoding='utf-8')
-    component = '\n'.join(line for line in component.splitlines() if not line.startswith('import '))
     checks = []; errors = []
     def check(label, value):
         assert value, label
         checks.append(label)
     with sync_playwright() as p:
-        executable = shutil.which('chromium') or shutil.which('chromium-browser')
-        browser = p.chromium.launch(headless=True, **({'executable_path':executable} if executable else {}))
+        browser = p.chromium.launch(**launch_options())
         page = browser.new_page(viewport={'width':1440,'height':1000}, reduced_motion='reduce')
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.set_content('''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -32,7 +31,8 @@ def main():
         <navyix-organization-picker></navyix-organization-picker>
         <p style="font-size:12px;color:#8092aa;margin-top:28px">Component test • synthetic memberships • not a live customer workspace</p>
         </main></body></html>''')
-        page.add_script_tag(content=client+'\n'+component)
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','packages/browser-session/src/organization-client.mjs','apps/web/workbench/organization-picker.mjs']))
+        inject_css(page, 'navyix-organization-picker', 'ui-kit.css', 'organization-picker.css')
         page.evaluate('''() => {
           window.id = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
           window.rows=[{id:id(1),name:'Navyix Engineering',role:'OWNER'},{id:id(2),name:'Orbit Quality Lab',role:'REVIEWER'}];
@@ -56,6 +56,15 @@ def main():
         check('selection prevents repeated clicks while connecting',page.locator('button.choose:disabled').count()==2)
         page.evaluate('''()=>{value={organizations:Array.from({length:20},(_,i)=>({id:id(i+1),name:'Workspace '+(i+1),role:'VIEWER'})),next:id(20)};picker.configure(workspace);}''')
         page.get_by_role('button',name='Next page →').wait_for()
+        page.get_by_label('Filter organizations').fill('Workspace 17')
+        check('long directories can be filtered by name',page.locator('button.choose').count()==1)
+        page.get_by_label('Filter organizations').fill('zzz')
+        check('filter with no match explains itself',page.get_by_text('No organization matches').is_visible())
+        page.get_by_label('Filter organizations').fill('')
+        page.evaluate("picker.dataset.theme='light'");picker_theme=page.evaluate("picker.shadowRoot.querySelector('.picker').dataset.theme")
+        page.evaluate('picker.render()')
+        check('host theme attribute switches the picker to light tokens',page.evaluate("picker.shadowRoot.querySelector('.picker').dataset.theme")=='light')
+        page.evaluate("delete picker.dataset.theme;picker.render()")
         page.evaluate('value={organizations:[{id:id(21),name:"Last workspace",role:"VIEWER"}],next:null}')
         page.get_by_role('button',name='Next page →').click()
         page.get_by_role('button',name='Last workspace VIEWER').wait_for()

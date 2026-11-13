@@ -1,11 +1,21 @@
 import { OrganizationDirectory } from './organization-client.mjs';
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+import { kit } from './ui-kit.mjs';
+const escape = kit.esc;
+const sheet = name => `<link rel="stylesheet" href="${new URL('./' + name, import.meta.url).href}">`;
 class NavyixOrganizationPicker extends HTMLElement {
   constructor() {
-    super(); this.attachShadow({ mode: 'open' }); this.busy = false; this.error = ''; this.directory = null;
+    super(); this.attachShadow({ mode: 'open' }); this.busy = false; this.error = ''; this.directory = null; this.query = '';
     this.shadowRoot.addEventListener('click', event => { void this.action(event); });
+    this.shadowRoot.addEventListener('input', event => { if (event.target.matches?.('[data-filter]')) { this.query = event.target.value; this.updateList(); } });
   }
   connectedCallback() { this.render(); }
+  /** Keeps the search field (and its focus) while the list below it changes. */
+  updateList() { const list = this.shadowRoot.querySelector('.list'); if (list) list.innerHTML = this.items(); }
+  items() {
+    const q = this.query.trim().toLowerCase(), rows = (this.directory?.rows || []).filter(row => !q || `${row.name} ${row.role}`.toLowerCase().includes(q));
+    if (!rows.length && q) return `<p class="muted" role="status">No organization matches “${escape(this.query)}”.</p>`;
+    return rows.map(row => `<button class="choose" type="button" data-id="${row.id}" ${this.busy ? 'disabled' : ''}><span aria-hidden="true">${kit.avatar(row.name, 'sm')}</span><span class="name">${escape(row.name)}</span> <span class="role">${escape(row.role)}</span></button>`).join('');
+  }
   disconnectedCallback() { this.directory?.dispose(); }
   configure(workspace) {
     this.directory?.dispose(); this.busy = false; this.workspace = workspace; this.directory = new OrganizationDirectory(workspace);
@@ -25,7 +35,7 @@ class NavyixOrganizationPicker extends HTMLElement {
   }
   async action(event) {
     const button = event.target.closest('button');
-    if (!button || this.busy || !this.directory) return;
+    if (!button || this.busy || !this.directory || !button.matches('[data-id], [data-action]')) return;
     if (button.dataset.action === 'reload') return this.load();
     if (button.dataset.action === 'next') return this.load(this.directory.next);
     if (button.dataset.id) {
@@ -42,17 +52,21 @@ class NavyixOrganizationPicker extends HTMLElement {
   }
   render() {
     const rows = this.directory?.rows || [];
-    this.shadowRoot.innerHTML = `<style>
-      :host{display:block;color:inherit;font:inherit}*{box-sizing:border-box}h2{font-size:1.15rem;line-height:1.4;margin:16px 0 6px;outline:none}h2:focus-visible{outline:2px solid #5eead4}
-      p{font-size:.9rem;line-height:1.55;color:#b9c4d8;margin:0 0 16px}.list{display:grid;gap:10px}button{font:inherit;cursor:pointer;border:1px solid #33465e;border-radius:12px;color:#ecf5ff;background:#112238;padding:14px 16px;text-align:left;min-height:48px;transition:border-color .16s ease,transform .16s ease}button:hover{border-color:#5eead4;transform:translateY(-1px)}button:focus-visible{outline:3px solid #5eead4;outline-offset:3px}button:disabled{cursor:wait;opacity:.65;transform:none}.choose{display:flex;gap:12px;justify-content:space-between;align-items:center;width:100%;min-width:0}.name{font-weight:650;overflow-wrap:anywhere;min-width:0}.role{font-size:.72rem;letter-spacing:.05em;color:#8bddd5;flex-shrink:0}.foot{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.error{padding:12px;border:1px solid #ad6179;border-radius:10px;color:#ffd5df;background:#3c2030}.empty{padding:18px;border:1px dashed #33465e;border-radius:12px}.small{font-size:.8rem;margin-top:14px}
-      @media(max-width:420px){.choose{align-items:flex-start;flex-direction:column;gap:5px}}@media(prefers-reduced-motion:reduce){button{transition:none;transform:none!important}}
-      </style><section aria-label="Your organizations" aria-busy="${this.busy}">
-      <h2 tabindex="-1">Choose your organization</h2><p>Only active memberships for your signed-in account appear here.</p>
-      ${this.error ? `<p class="error" role="alert">${escape(this.error)}</p>` : ''}
-      ${this.busy && !rows.length ? '<p role="status">Loading your organizations…</p>' : !rows.length && !this.error ? '<div class="empty"><strong>No active organization membership</strong><p>Ask your organization administrator to add this account. Knowing an organization ID does not grant access.</p></div>' : ''}
-      ${this.busy && rows.length ? '<p role="status">Opening your organization…</p>' : ''}
-      <div class="list">${rows.map(row => `<button class="choose" type="button" data-id="${row.id}" ${this.busy ? 'disabled' : ''}><span class="name">${escape(row.name)}</span><span class="role">${escape(row.role)}</span></button>`).join('')}</div>
-      <div class="foot"><button type="button" data-action="reload" ${this.busy ? 'disabled' : ''}>Refresh organizations</button>${this.directory?.next ? `<button type="button" data-action="next" ${this.busy ? 'disabled' : ''}>Next page →</button>` : ''}</div>
+    if (!this.shell) {
+      this.shadowRoot.innerHTML = `${sheet('ui-kit.css')}${sheet('organization-picker.css')}<div class="root picker" data-theme="${this.dataset.theme === 'light' ? 'light' : 'dark'}"></div>`;
+      this.shell = this.shadowRoot.querySelector('.picker');
+    }
+    this.shell.dataset.theme = this.dataset.theme === 'light' ? 'light' : 'dark';
+    let state = '';
+    if (this.busy && !rows.length) state = `<p role="status" class="muted">Loading your organizations…</p><div class="skeletons" aria-hidden="true">${kit.skeleton('text', 3)}</div>`;
+    else if (!rows.length && !this.error) state = kit.emptyState({ ic: 'building', title: 'No active organization membership', description: 'Ask your organization administrator to add this account. Knowing an organization ID does not grant access.' });
+    this.shell.innerHTML = `<section aria-label="Your organizations" aria-busy="${this.busy}">
+      <h2 tabindex="-1">Choose your organization</h2><p class="lead">Only active memberships for your signed-in account appear here.</p>
+      ${this.error ? kit.alert({ tone: 'bad', role: 'alert', body: escape(this.error) }) : ''}${state}
+      ${this.busy && rows.length ? '<p role="status" class="muted">Opening your organization…</p>' : ''}
+      ${rows.length > 6 ? `<label class="field k-field filter">Filter organizations<input class="k-input" type="search" data-filter value="${escape(this.query)}" placeholder="Type a name or role" autocomplete="off"></label>` : ''}
+      <div class="list">${this.items()}</div>
+      <div class="foot">${kit.button({ label: 'Refresh organizations', variant: 'secondary', size: 'sm', icon: 'refresh', action: 'reload', disabled: this.busy })}${this.directory?.next ? kit.button({ label: 'Next page →', variant: 'secondary', size: 'sm', action: 'next', disabled: this.busy }) : ''}</div>
       <p class="small">Selecting an organization does not change membership or project permissions.</p></section>`;
   }
 }

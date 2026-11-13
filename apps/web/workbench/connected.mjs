@@ -4,6 +4,12 @@ import { BrowserWorkspace } from './client.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LocalWorkbench = customElements.get('navyix-workbench');
+const CONNECTED_SECTIONS = [
+  { key: 'team', label: 'Team access', icon: 'users', href: '/workspace/team', keywords: 'members roles project access permissions' },
+  { key: 'evidence', label: 'GitHub evidence', icon: 'build', href: '/workspace/evidence', keywords: 'github run ci inspect observation' },
+  { key: 'history', label: 'Saved observations', icon: 'history', href: '/workspace/evidence/history', keywords: 'evidence history journal captured' },
+  { key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations', keywords: 'invite accept membership code' }
+];
 /** Reuses every existing workflow screen; only transport, lifecycle and wording change. */
 class NavyixConnectedWorkbench extends LocalWorkbench {
   constructor() {
@@ -54,6 +60,11 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
   }
   get store() { throw new Error('Local storage is disabled in the connected workspace.'); }
   get localMode() { return false; }
+  /** Sibling connected screens enabled by the server page (attribute `sections`, comma separated keys). */
+  get toolLinks() {
+    const enabled = (this.getAttribute('sections') || '').split(',').map(x => x.trim());
+    return CONNECTED_SECTIONS.filter(l => enabled.includes(l.key));
+  }
   // Interface preferences (theme, motion) never touch the local-preview store; session storage keeps them for this tab only.
   prefsBackend() { return sessionStorage; }
   get project() { return this.api.project; }
@@ -133,7 +144,8 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
         ${banner}
         ${state === 'loading' ? `<p role="status" class="server-loading">Checking your session and workspace…</p>${ui ? ui.skeleton('text', 2) : ''}` : state === 'signedout' ? '<form action="/api/browser/login" method="post"><button class="btn primary k-lg" type="submit">Sign in with your organization →</button></form><small>Use the account provisioned by your administrator. No token paste or password is collected here.</small>' : state === 'organization' ? this.hasAttribute('organization-picker') ? '<navyix-organization-picker></navyix-organization-picker>' : '<form id="organization-form"><label class="field">Organization ID<input name="orgId" required autocomplete="off" placeholder="Organization UUID from your administrator" maxlength="36"></label><button class="btn primary" type="submit">Connect workspace →</button></form><small>Knowing this ID does not grant access. The server checks your membership.</small>' : (this.api.pending ? '<button class="btn primary" data-action="retry-save">Retry same save</button>' : '<button class="btn primary" data-action="reload">Retry connection</button><button class="btn" data-action="organization">Switch organization</button>')}
         ${this.api.authenticated ? '<button class="btn k-ghost" data-action="logout">Sign out</button>' : ''}<div class="server-boundary">Server sign-in · advisory readiness · approved access only</div></section></main>`;
-      this.root.querySelector('navyix-organization-picker')?.configure(this.api);
+      const picker = this.root.querySelector('navyix-organization-picker');
+      if (picker) { picker.dataset.theme = this.theme; picker.configure(this.api); }
       this.root.querySelector('#organization-form')?.addEventListener('submit', async event => {
         event.preventDefault(); if (this.busy) return; this.setBusy(true);
         try { const data = new FormData(event.currentTarget); await this.api.connect(String(data.get('orgId')).trim()); this.sync(); this.phase = 'ready'; this.error = ''; this.buildId = null; this.render(); }

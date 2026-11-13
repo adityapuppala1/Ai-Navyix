@@ -5,6 +5,9 @@ Next.js, a real IdP, PostgreSQL, cookies or the complete Design/Build/Test scree
 from pathlib import Path
 import argparse,json,shutil
 from playwright.sync_api import sync_playwright
+sys_fix = __import__('sys').path.insert(0, str(Path(__file__).resolve().parent))
+from browser_path import launch_options
+from offline_bundle import bundle
 
 ROOT=Path(__file__).resolve().parents[1]
 def source(name):
@@ -19,8 +22,7 @@ def main():
         assert condition,name
         checks.append(name)
     with sync_playwright() as p:
-        executable=shutil.which('chromium') or shutil.which('chromium-browser')
-        browser=p.chromium.launch(headless=True,**({'executable_path':executable} if executable else {}))
+        browser=p.chromium.launch(**launch_options())
         page=browser.new_page(viewport={'width':1280,'height':900},reduced_motion='reduce');page.on('pageerror',lambda e:errors.append(str(e)))
         page.set_default_timeout(5000)
         page.set_content('<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body></body></html>')
@@ -49,10 +51,7 @@ def main():
           }
           customElements.define('navyix-workbench',WorkbenchPresentationStub);
         ''')
-        page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/client.mjs')+';window.BrowserWorkspace=BrowserWorkspace;})();')
-        page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/organization-client.mjs')+';window.OrganizationDirectory=OrganizationDirectory;})();')
-        page.add_script_tag(content='(()=>{'+source('apps/web/workbench/organization-picker.mjs')+'})();')
-        page.add_script_tag(content='(()=>{'+source('apps/web/workbench/connected.mjs')+'})();')
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/organization-client.mjs','apps/web/workbench/organization-picker.mjs','apps/web/workbench/connected.mjs']))
         page.evaluate("()=>{window.work=document.createElement('navyix-connected-workbench');work.setAttribute('organization-picker','');document.body.append(work);}")
         page.get_by_role('button',name='North Engineering OWNER').wait_for()
         check('connected shell displays directory after its session is loaded',page.locator('navyix-organization-picker').count()==1)

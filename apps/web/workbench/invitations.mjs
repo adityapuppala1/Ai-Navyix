@@ -1,13 +1,29 @@
 import { BrowserWorkspace } from './client.mjs';
 import { InvitationClient } from './invitation-client.mjs';
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+import { kit } from './ui-kit.mjs';
+import { NavyixScreen } from './screen.mjs';
+const esc = kit.esc;
+/** Label and select kept as siblings so the accessible name never includes the option texts. */
+const pick = ({ label, id, name, options, value, disabled = false }) => `<div class="field k-field"><label for="${id}">${label}</label><select class="k-input" id="${id}" name="${name}" ${disabled ? 'disabled' : ''}>${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
 const fmt = value => new Date(value).toLocaleString();
-class NavyixInvitations extends HTMLElement {
+class NavyixInvitations extends NavyixScreen {
   constructor() {
-    super(); this.attachShadow({ mode: 'open' }); this.orgs = []; this.phase = 'loading'; this.error = ''; this.notice = ''; this.busy = false; this.draft = { email: '', role: 'VIEWER', hours: 24 };
+    super(); this.screenKey = 'invitations'; this.screenLabel = 'Invitations'; this.screenSheet = 'invitations.css'; this.dialogOpen = false; this.orgs = []; this.phase = 'loading'; this.error = ''; this.notice = ''; this.busy = false; this.draft = { email: '', role: 'VIEWER', hours: 24 };
     this.initialization = 0; this.navigationGuard = false;
     this.beforeLeave = event => { if (this.client.pending) { event.preventDefault(); event.returnValue = ''; } };
     this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new InvitationClient(this.api);
+    this.table = kit.createTable({
+      id: 'invitations', label: 'Invitation history', placeholder: 'Search by email, role or status…', pageSize: 5, pageSizes: [5, 10, 25],
+      rows: () => this.client.rows, searchKeys: ['email', 'role', 'status'],
+      get empty() { return kit.emptyState({ ic: 'user', title: 'No invitation records yet', description: 'Select an organization to view its history, or create the first invitation.' }); },
+      columns: [
+        { key: 'email', label: 'Recipient', sortable: true, render: row => `<strong class="wrap">${esc(row.email)}</strong>` },
+        { key: 'role', label: 'Role', sortable: true, render: row => esc(row.role) },
+        { key: 'expiresAt', label: 'Expires', sortable: true, render: row => esc(fmt(row.expiresAt)) },
+        { key: 'status', label: 'Status', sortable: true, render: row => kit.badge(row.status, { pending: 'warn', accepted: 'good', revoked: 'bad' }[row.status] || 'neutral') },
+        { key: 'actions', label: 'Action', render: row => row.status === 'pending' ? kit.button({ label: 'Revoke', variant: 'danger', size: 'sm', action: 'revoke', extra: `data-id="${esc(row.id)}"`, disabled: this.busy || Boolean(this.client.pending) }) : '<span class="muted">—</span>' }
+      ]
+    });
     this.shadowRoot.addEventListener('click', e => { void this.click(e); });
     this.shadowRoot.addEventListener('submit', e => { void this.submit(e); });
     this.shadowRoot.addEventListener('change', e => { if (e.target.id === 'org') { this.created = null; this.notice = ''; this.draft = { email: '', role: 'VIEWER', hours: 24 }; void this.task(() => this.client.list(e.target.value)); } });
@@ -36,6 +52,7 @@ class NavyixInvitations extends HTMLElement {
   signedOut() {
     this.initialization++; this.busy = false; this.api.generation++; this.api.clear(); this.client.reset();
     this.created = null; this.orgs = []; this.moreOrganizations = false; this.draft = { email: '', role: 'VIEWER', hours: 24 };
+    this.shadowRoot.querySelectorAll('.kit-layer dialog[open]').forEach(d => d.api?.close());
     this.phase = 'signedout'; this.error = ''; this.notice = ''; clearTimeout(this.timer); this.render();
   }
   async initialize() {
@@ -67,14 +84,14 @@ class NavyixInvitations extends HTMLElement {
       const result = await running; this.api.assertCurrent(generation); if (result?.kind) await this.saved(result);
     }
     catch (e) { if (generation === this.api.generation && e.code !== 'STALE_CONTEXT') { this.error = e.message; if ([403,404].includes(e.status)) { this.created = null; this.client.rows = []; this.client.preview = null; } } }
-    finally { if (generation === this.api.generation && this.isConnected) { this.busy = false; this.render(); this.shadowRoot.querySelector('[role="alert"], [role="status"]')?.focus(); } }
+    finally { if (generation === this.api.generation && this.isConnected) { this.busy = false; this.render(); this.main?.querySelector('[role="alert"], [role="status"]')?.focus(); } }
   }
   async saved(result) {
     const generation = this.api.generation;
     this.notice = result.kind === 'accept' ? `Membership confirmed in ${result.organizationName}. Project access is assigned separately.` : result.kind === 'revoke' ? 'Invitation revoked.' : 'Invitation created. Share the code privately with the named recipient. No email was sent.';
     this.created = result.kind === 'create' ? result : null;
     if (result.kind === 'create') this.draft = { email: '', role: 'VIEWER', hours: 24 };
-    if (result.kind === 'accept') { await this.organizations(); return; }
+    if (result.kind === 'accept') { this.notify('Invitation accepted', this.notice, 'good'); await this.organizations(); return; }
     try { await this.client.list(result.orgId); }
     catch (e) {
       this.api.assertCurrent(generation);
@@ -83,6 +100,8 @@ class NavyixInvitations extends HTMLElement {
       }
       this.notice += ' The save was confirmed, but the list could not refresh. Do not submit the creation again.';
     }
+    const title = { accept: 'Invitation accepted', revoke: 'Invitation revoked' }[result.kind] || 'Invitation created';
+    this.notify(title, this.notice, this.notice.includes('could not refresh') ? 'warn' : 'good');
   }
   async submit(event) {
     const form = event.target;
@@ -101,6 +120,7 @@ class NavyixInvitations extends HTMLElement {
     }
     const b = event.target.closest('[data-action]'); if (!b || this.busy) return;
     const action = b.dataset.action;
+    if (action === 'theme') return;
     if (action === 'logout') { await this.task(async () => { await this.api.logout(); this.channel?.postMessage('signed-out'); this.signedOut(); }); return; }
     if (action === 'copy') {
       const issued = this.created, generation = this.api.generation;
@@ -108,7 +128,7 @@ class NavyixInvitations extends HTMLElement {
       let message;
       try { await navigator.clipboard.writeText(issued.code); message = 'Code copied. Share it only with the invited recipient.'; }
       catch { message = 'Select the code field and copy it manually.'; }
-      if (generation === this.api.generation && this.created === issued && this.isConnected) { this.notice = message; this.render(); }
+      if (generation === this.api.generation && this.created === issued && this.isConnected) { this.notice = message; this.notify('Invitation code', message, message.startsWith('Code copied') ? 'good' : 'info'); }
       return;
     }
     if (action === 'hide-code') { this.created = null; this.render(); return; }
@@ -119,39 +139,42 @@ class NavyixInvitations extends HTMLElement {
     if (action === 'cancel-preview') { this.client.preview = null; this.render(); return; }
     if (action === 'accept') { await this.task(() => this.client.accept()); return; }
     if (action === 'revoke') {
-      const row = this.client.rows.find(x => x.id === b.dataset.id); if (!row) return;
-      const dialog = this.shadowRoot.querySelector('dialog');
-      dialog.querySelector('p').textContent = `Revoke the invitation for ${row.email}? This does not remove an already accepted membership.`;
-      dialog.showModal(); dialog.querySelector('[value="cancel"]').focus();
-      dialog.addEventListener('close', () => { if (dialog.returnValue === 'confirm') void this.task(() => this.client.revoke(row.id)); }, { once: true });
+      const row = this.client.rows.find(x => x.id === b.dataset.id); if (!row || this.dialogOpen) return;
+      this.dialogOpen = true;
+      const ok = await this.ui.openDialog({ title: 'Revoke invitation?', eyebrow: 'CONFIRM REVOCATION', size: 'sm', initialFocus: '[data-k-result="0"]', body: `<div class="dialog-facts"><p>Revoke the invitation for <strong>${esc(row.email)}</strong>? This does not remove an already accepted membership.</p></div>`, actions: [{ label: 'Cancel', value: false }, { label: 'Revoke invitation', value: true, variant: 'danger' }] });
+      this.dialogOpen = false;
+      if (ok === true) await this.task(() => this.client.revoke(row.id));
     }
   }
+  onKitEvent(event) { if (this.table.handle(event)) this.table.refresh(this.main); }
   render() {
     this.syncNavigationGuard();
     const disabled = this.busy || Boolean(this.client.pending), p = this.client.preview;
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="/workbench/invitations.css"><main>
-      <header><a class="brand" href="/workspace">NAVYIX<span>ENGINEERING READINESS</span></a><a href="/workspace">← Workspace</a>${this.api.authenticated ? '<button data-action="logout">Sign out</button>' : ''}</header>
-      <div class="eyebrow">WORKSPACE / PEOPLE</div><h1>Bring the right people<br><em>into the right workspace.</em></h1>
-      <p class="intro">Invite collaborators with a defined role. Confirm identity before membership. Keep project access separate.</p>
-      ${this.error ? `<div role="alert" tabindex="-1" class="error">${esc(this.error)}</div>` : ''}${this.notice ? `<div role="status" tabindex="-1" class="notice">${esc(this.notice)}</div>` : ''}
-      ${this.client.pending ? '<div class="error" role="status">Response unconfirmed. Do not create a second request or leave this page before resolving it.<button data-action="retry">Retry original request</button></div>' : ''}
-      ${this.phase === 'loading' ? '<p role="status">Checking your session…</p>' : this.phase === 'signedout' ? '<section><h2>Sign in to continue</h2><p>Use the account matching your invitation. After sign-in, return to Invitations from the workspace.</p><form method="post" action="/api/browser/login"><button class="primary">Sign in securely →</button></form></section>' : `<div class="columns">
-      <section><div class="eyebrow">01 / INVITE A COLLABORATOR</div><h2>Grow your team, deliberately.</h2><p>Only organization owners and administrators can create or revoke invitations.</p>
-      <label for="org">Organization</label><select id="org" ${disabled ? 'disabled' : ''}><option value="" disabled ${!this.client.orgId ? 'selected' : ''}>Choose an organization</option>${this.orgs.map(o => `<option value="${esc(o.id)}" ${o.id === this.client.orgId ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
-      ${this.moreOrganizations ? '<p>Only the first organization-directory page is available in this pilot screen.</p>' : ''}
-      ${!this.orgs.length ? '<p>No administrable organizations on this page. You can still accept an invitation below.</p>' : ''}
-      <form id="invite-form"><fieldset ${disabled || !this.client.orgId || this.client.adminGeneration !== this.api.generation ? 'disabled' : ''}><label for="email">Recipient email</label><input id="email" name="email" type="email" maxlength="254" required autocomplete="off" placeholder="colleague@company.com" value="${esc(this.draft.email)}">
-      <div class="pair"><div><label for="role">Organization role</label><select id="role" name="role"><option value="VIEWER" ${this.draft.role === 'VIEWER' ? 'selected' : ''}>Viewer</option><option value="CONTRIBUTOR" ${this.draft.role === 'CONTRIBUTOR' ? 'selected' : ''}>Contributor</option><option value="REVIEWER" ${this.draft.role === 'REVIEWER' ? 'selected' : ''}>Reviewer</option></select></div><div><label for="hours">Expires after</label><select id="hours" name="hours"><option value="24" ${this.draft.hours === 24 ? 'selected' : ''}>24 hours</option><option value="48" ${this.draft.hours === 48 ? 'selected' : ''}>48 hours</option><option value="72" ${this.draft.hours === 72 ? 'selected' : ''}>72 hours</option></select></div></div>
-      <button class="primary" type="submit">Create invitation →</button></fieldset></form><p class="small">No automatic email. Codes are single-use and must be shared privately.</p>
-      ${this.created ? `<div class="delivery"><h3>Code for ${esc(this.created.email)}</h3><label for="issued-code">Share this code privately</label><textarea id="issued-code" readonly spellcheck="false">${esc(this.created.code)}</textarea><div class="actions"><button data-action="copy">Copy code</button><button data-action="hide-code">Hide code</button></div></div>` : ''}</section>
-      <section><div class="eyebrow">02 / ACCEPT AN INVITATION</div><h2>A clear invitation. Your choice.</h2><p>Your identity provider must verify the exact invited email. Possessing the code alone does not grant access.</p>
-      ${p ? `<div class="preview"><h3>${esc(p.organizationName)}</h3><span class="badge">${esc(p.role)}</span><p>Expires ${esc(fmt(p.expiresAt))}</p><p>${p.alreadyMember ? 'You already have membership. Your existing role will not be changed.' : 'This adds organization membership only. Ask an administrator for project access.'}</p><div class="actions"><button data-action="cancel-preview" ${disabled ? 'disabled' : ''}>Cancel</button><button class="primary" data-action="accept" ${disabled ? 'disabled' : ''}>Accept invitation</button></div></div>` : `<form id="code-form"><fieldset ${disabled ? 'disabled' : ''}><label for="code">Invitation code</label><textarea id="code" name="code" maxlength="48" required spellcheck="false" autocomplete="off" placeholder="nvi1.…"></textarea><button type="submit" class="primary">Verify and review →</button></fieldset></form>`}
-      <div class="trust"><strong>Membership is not project access.</strong><p>Invitations cannot assign owner/admin roles, restore suspended access, or approve a release.</p></div></section></div>
-      <section><div class="list-head"><div><div class="eyebrow">INVITATION HISTORY</div><h2>Visibility without exposed codes.</h2></div>${this.client.orgId ? `<button data-action="refresh" ${disabled ? 'disabled' : ''}>Refresh</button>` : ''}</div>
-      <div class="records">${this.client.rows.length ? this.client.rows.map(row => `<article><div><strong>${esc(row.email)}</strong><p>${esc(row.role)} · Expires ${esc(fmt(row.expiresAt))}</p></div><span class="badge">${esc(row.status)}</span>${row.status === 'pending' ? `<button data-action="revoke" data-id="${row.id}" ${disabled ? 'disabled' : ''}>Revoke</button>` : ''}</article>`).join('') : '<p>No invitation records on this page. Select an organization to view its history.</p>'}</div>
-      ${this.client.next ? `<button data-action="next" ${disabled ? 'disabled' : ''}>Next page →</button>` : ''}</section>`}
-      <footer>Design · Build · Test · Readiness <span>Explicit access. No automatic delivery.</span></footer>
-      <dialog><form method="dialog"><h2>Revoke invitation?</h2><p></p><div class="actions"><button value="cancel">Cancel</button><button value="confirm">Revoke invitation</button></div></form></dialog></main>`;
+    this.slot('actions', this.api.authenticated ? kit.button({ label: 'Sign out', variant: 'ghost', size: 'sm', icon: 'logout', action: 'logout' }) : '');
+    this.slot('footer', '<span>Design · Build · Test · Readiness</span><span>Explicit access. No automatic delivery.</span>');
+    const focusable = html => html.replace('<div class="k-alert', '<div tabindex="-1" class="k-alert');
+    const failure = this.error ? focusable(kit.alert({ tone: 'bad', role: 'alert', body: esc(this.error) })) : '';
+    const retry = this.client.pending ? focusable(kit.alert({ tone: 'warn', role: 'status', title: 'Response unconfirmed.', body: 'Do not create a second request or leave this page before resolving it.', action: kit.button({ label: 'Retry original request', variant: 'secondary', size: 'sm', action: 'retry' }) })) : '';
+    const canInvite = Boolean(this.client.orgId) && this.client.adminGeneration === this.api.generation;
+    const roleOptions = [['VIEWER', 'Viewer'], ['CONTRIBUTOR', 'Contributor'], ['REVIEWER', 'Reviewer']], hourOptions = [[24, '24 hours'], [48, '48 hours'], [72, '72 hours']];
+    const issued = this.created ? `<div class="delivery k-reveal"><h3>Code for ${esc(this.created.email)}</h3><label class="field k-field" for="issued-code">Share this code privately<textarea class="k-input" id="issued-code" readonly spellcheck="false">${esc(this.created.code)}</textarea></label><div class="screen-row">${kit.button({ label: 'Copy code', variant: 'secondary', icon: 'file', action: 'copy' })}${kit.button({ label: 'Hide code', variant: 'ghost', icon: 'x', action: 'hide-code' })}</div>${this.nextStep('Now give them project access', 'Membership is not project access. Once they accept, grant a project role.', this.link('team', 'Open team access'))}</div>` : '';
+    const orgSelect = pick({ label: 'Organization', name: 'org', id: 'org', options: [['', 'Choose an organization'], ...this.orgs.map(o => [o.id, o.name])], value: this.client.orgId || '', disabled });
+    const invite = `<section class="screen-card"><div class="table-head"><span class="step">01</span><div><h2>Grow your team, deliberately.</h2><p class="lead">Only organization owners and administrators can create or revoke invitations.</p></div></div>
+      ${orgSelect}
+      ${this.moreOrganizations ? '<p class="fine">Only the first organization-directory page is available in this pilot screen.</p>' : ''}${this.orgs.length ? '' : '<p class="fine">No administrable organizations on this page. You can still accept an invitation below.</p>'}
+      <form id="invite-form"><fieldset ${disabled || !canInvite ? 'disabled' : ''}>${kit.field({ label: 'Recipient email', name: 'email', type: 'email', value: this.draft.email, maxlength: 254, placeholder: 'colleague@company.com', extra: 'id="email"' })}
+      <div class="pair">${pick({ label: 'Organization role', name: 'role', id: 'role', options: roleOptions, value: this.draft.role })}${pick({ label: 'Expires after', name: 'hours', id: 'hours', options: hourOptions, value: this.draft.hours })}</div>
+      ${kit.button({ label: 'Create invitation →', variant: 'primary', type: 'submit' })}</fieldset></form><p class="fine">No automatic email. Codes are single-use and must be shared privately.</p>${issued}</section>`;
+    const preview = p ? `<div class="preview k-reveal"><h3>${esc(p.organizationName)}</h3>${kit.badge(p.role, 'info')}<p>Expires ${esc(fmt(p.expiresAt))}</p><p>${p.alreadyMember ? 'You already have membership. Your existing role will not be changed.' : 'This adds organization membership only. Ask an administrator for project access.'}</p><div class="screen-row">${kit.button({ label: 'Cancel', variant: 'ghost', action: 'cancel-preview', disabled })}${kit.button({ label: 'Accept invitation', variant: 'primary', icon: 'check', action: 'accept', disabled })}</div></div>` : `<form id="code-form"><fieldset ${disabled ? 'disabled' : ''}>${kit.field({ label: 'Invitation code', name: 'code', textarea: true, rows: 3, maxlength: 48, placeholder: 'nvi1.…', extra: 'id="code" spellcheck="false" autocomplete="off"' })}${kit.button({ label: 'Verify and review →', variant: 'primary', type: 'submit' })}</fieldset></form>`;
+    const accept = `<section class="screen-card"><div class="table-head"><span class="step">02</span><div><h2>A clear invitation. Your choice.</h2><p class="lead">Your identity provider must verify the exact invited email. Possessing the code alone does not grant access.</p></div></div>
+      ${preview}<div class="trust"><strong>Membership is not project access.</strong><p>Invitations cannot assign owner/admin roles, restore suspended access, or approve a release.</p></div></section>`;
+    const refresh = this.client.orgId ? kit.button({ label: 'Refresh', variant: 'ghost', size: 'sm', icon: 'refresh', action: 'refresh', disabled, loading: this.busy }) : '';
+    const history = `<section class="screen-card"><div class="screen-head"><div><h2>Invitation history</h2><p>Visibility without exposed codes.</p></div>${refresh}</div>
+      <div class="records" aria-busy="${this.busy}">${this.table.html()}</div>${this.client.next ? `<div class="screen-row more-row">${kit.button({ label: 'Next page →', variant: 'secondary', action: 'next', disabled })}</div>` : ''}</section>`;
+    let body = `<div class="screen-grid">${invite}${accept}</div>${history}`;
+    if (this.phase === 'loading') body = this.loading();
+    else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to continue', 'Use the account matching your invitation. After sign-in, return to Invitations from the workspace.', 'Sign in securely →');
+    this.paint(`${this.hero('WORKSPACE / PEOPLE', 'Bring the right people', 'Invite collaborators with a defined role. Confirm identity before membership. Keep project access separate.', 'into the right workspace.')}${failure}${retry}${body}`);
   }
 }
 if (!customElements.get('navyix-invitations')) customElements.define('navyix-invitations', NavyixInvitations);

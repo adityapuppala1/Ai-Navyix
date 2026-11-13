@@ -4,6 +4,8 @@ No Next.js, provider, database, actual bfcache entry, or native unload dialog is
 from pathlib import Path
 import argparse, json, shutil
 from playwright.sync_api import sync_playwright
+from browser_path import launch_options
+from offline_bundle import bundle, inject_css
 ROOT = Path(__file__).resolve().parents[1]
 def source(path):
     return '\n'.join(line for line in (ROOT/path).read_text(encoding='utf-8').splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
@@ -16,8 +18,7 @@ def main():
         assert result, label
         checks.append(label)
     with sync_playwright() as p:
-        exe = shutil.which('chromium') or shutil.which('chromium-browser')
-        browser = p.chromium.launch(headless=True, **({'executable_path': exe} if exe else {}))
+        browser = p.chromium.launch(**launch_options())
         page = browser.new_page(viewport={'width': 1440, 'height': 1000}, reduced_motion='reduce')
         page.set_default_timeout(5000); page.on('pageerror', lambda error: errors.append(str(error)))
         page.set_content('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;background:#071320"><p style="font:12px system-ui;color:#b0bdcd;padding:0 24px">Recovery test · synthetic identities · no live invitation or email</p></body></html>')
@@ -44,11 +45,9 @@ def main():
             return Response.json({orgId:id(1),invitations:rows,next:null});
           };
         ''')
-        page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/client.mjs')+';window.BrowserWorkspace=BrowserWorkspace;})();')
-        page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/invitation-client.mjs')+';window.InvitationClient=InvitationClient;})();')
-        ui = source('apps/web/workbench/invitations.mjs').replace('<link rel="stylesheet" href="/workbench/invitations.css">', '<style>'+(ROOT/'apps/web/workbench/invitations.css').read_text(encoding='utf-8')+'</style>')
-        page.add_script_tag(content='(()=>{'+ui+'})();')
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/invitation-client.mjs','apps/web/workbench/invitations.mjs']))
         page.evaluate("()=>{window.app=document.createElement('navyix-invitations');document.body.append(app);}")
+        inject_css(page, 'navyix-invitations', 'ui-kit.css', 'screen.css', 'invitations.css')
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('id(1)'))
         page.wait_for_function('!app.busy')
         check('no unload guard is installed for a clean invitation page', page.evaluate('!app.navigationGuard'))

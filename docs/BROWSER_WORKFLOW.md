@@ -164,3 +164,6 @@ CI evidence, followed by approved-source AI. Do not turn on customer access mere
 - Next.js authentication guidance: https://nextjs.org/docs/app/guides/authentication
 
 These references describe the underlying practices. They do not certify this implementation.
+
+## Sub-screen UI and browser suites
+Team, GitHub evidence, saved observations, invitations and the organization picker now render through the shared kit (`screen.mjs`, `screen.css`, `ui-kit.*`). Offline suites build a single classic script from the canonical modules with `tests/offline_bundle.py` (imports resolved through a shared namespace, stylesheet URLs neutralised, real CSS injected into the shadow root). Chromium is located by `tests/browser_path.py`: `--browser`, then env `NAVYIX_CHROMIUM`, then `/usr/bin/chromium`, otherwise Playwright's bundled Chromium (Windows, macOS, Linux). Run: `python tests/team_browser.py [--offline]`, `journal_browser.py`, `github_evidence_browser.py --offline`, `invitations_browser.py`, `invitation_recovery_browser.py`, `organization_directory_browser.py --offline`, `organization_workspace_browser.py`. These use synthetic APIs; they do not prove live OIDC, PostgreSQL or Next.js behaviour.

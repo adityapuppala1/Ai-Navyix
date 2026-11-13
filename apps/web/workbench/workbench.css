@@ -32,6 +32,7 @@ p,small{overflow-wrap:anywhere}small{color:var(--k-muted);font-size:12px}code{fo
 .nav-item .ki{opacity:.9}.nav-label{flex:1;overflow:hidden;text-overflow:ellipsis}
 .nav-item small{margin-left:auto;font:600 11px var(--k-font);min-width:20px;text-align:center;padding:2px 7px;border-radius:99px;background:var(--k-surface-3);color:var(--k-muted)}
 .nav-item small.nav-alert{background:var(--k-bad-soft);color:var(--k-bad)}
+a.nav-item{text-decoration:none}
 .nav-item:hover{background:var(--k-surface-2);color:var(--k-text)}.nav-item:active{transform:scale(.985)}
 .nav-item:focus-visible{outline:2px solid var(--k-accent);outline-offset:-2px}
 .nav-item.active{background:linear-gradient(90deg,var(--k-mint-soft),transparent);border-color:color-mix(in srgb,var(--k-accent) 22%,transparent);color:var(--k-accent);font-weight:600}

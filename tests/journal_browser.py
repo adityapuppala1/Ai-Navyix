@@ -2,19 +2,16 @@
 from pathlib import Path
 import argparse, json
 from playwright.sync_api import sync_playwright, expect
+from browser_path import launch_options
+from offline_bundle import bundle, inject_css
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument('--artifacts', default='/mnt/data/navyix-journal-results')
+parser.add_argument('--artifacts', default=str(ROOT/'test-results/journal'))
+parser.add_argument('--browser', default=None)
 args = parser.parse_args()
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-parts=[]
-for rel in ['packages/browser-session/src/client.mjs','packages/browser-session/src/journal-client.mjs','apps/web/workbench/journal.mjs']:
-    s=(ROOT/rel).read_text(encoding='utf-8')
-    s='\n'.join(line for line in s.splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
-    if rel.endswith('journal.mjs'):
-        s=s.replace('<link rel="stylesheet" href="/workbench/journal.css">','<style>'+(ROOT/'apps/web/workbench/journal.css').read_text(encoding='utf-8')+'</style>')
-    parts.append(s)
+parts=[bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/journal-client.mjs','apps/web/workbench/journal.mjs'])]
 fixture=r'''
 if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}});
 const org='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',project='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -40,7 +37,7 @@ window.fetch=async(path,init={})=>{
 checks=[]
 def passed(name): checks.append(name)
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+    browser=p.chromium.launch(**launch_options(args.browser))
     page=browser.new_page(viewport={'width':1440,'height':1050},reduced_motion='reduce')
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content('<html><head><title>Navyix synthetic journal component test</title></head><body style="margin:0"><navyix-evidence-history></navyix-evidence-history></body></html>')
@@ -65,12 +62,23 @@ with sync_playwright() as p:
     assert page.evaluate('__lab.posts.length===2 && __lab.posts[0].key===__lab.posts[1].key && JSON.stringify(__lab.posts[0].body)===JSON.stringify(__lab.posts[1].body)');passed('retry sends identical idempotency identifier and payload')
     assert host.locator('.record').count()==1;passed('no duplicate history item after retry')
     assert host.locator('dd').nth(2).inner_text()=='None';passed('saved record has no readiness effect')
+    host.get_by_role('button',name='View raw record').click()
+    expect(host.get_by_role('dialog')).to_contain_text('github-run-observation');passed('raw record opens in a drawer dialog')
+    page.keyboard.press('Escape');expect(host.get_by_role('dialog')).to_have_count(0);passed('drawer closes with Escape')
+    host.get_by_placeholder('Search by repository, run or build…').fill('zzz-none')
+    expect(host.get_by_role('button',name='Clear search')).to_be_visible();assert host.locator('.record').count()==0;passed('table search shows a no-match state')
+    host.get_by_role('button',name='Clear search').click();assert host.locator('.record').count()==1;passed('clearing search restores the saved observation')
+    assert host.get_by_role('link',name='Review readiness blockers').count()==1;passed('next step links back to readiness blockers')
     page.screenshot(path=str(out/'history-desktop.png'),full_page=True)
     for width in [360,390,768,1440]:
         page.set_viewport_size({'width':width,'height':1000})
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         passed(f'no horizontal overflow at {width}px')
         if width==390:page.screenshot(path=str(out/'history-mobile.png'),full_page=True)
+    host.get_by_role('button',name='Switch to light theme').click();page.set_viewport_size({'width':360,'height':1000})
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');passed('light theme has no horizontal overflow at 360px')
+    page.screenshot(path=str(out/'history-mobile-light.png'),full_page=True)
+    host.get_by_role('button',name='Switch to dark theme').click()
     page.evaluate('__lab.revision=3')
     host.locator('.record').click()
     expect(host.get_by_text('Historical observation — project has changed since collection')).to_be_visible();passed('saved revision is labeled historical after project changes')

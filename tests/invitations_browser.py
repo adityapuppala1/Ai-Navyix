@@ -2,6 +2,8 @@
 from pathlib import Path
 import argparse,json,shutil
 from playwright.sync_api import sync_playwright
+from browser_path import launch_options
+from offline_bundle import bundle, inject_css
 ROOT=Path(__file__).resolve().parents[1]
 def source(path):
     return '\n'.join(line for line in (ROOT/path).read_text(encoding='utf-8').splitlines() if not line.startswith('import ')).replace('export class ','class ')
@@ -12,8 +14,7 @@ def main():
         assert value,label
         checks.append(label)
     with sync_playwright() as p:
-        exe=shutil.which('chromium') or shutil.which('chromium-browser')
-        browser=p.chromium.launch(headless=True,**({'executable_path':exe} if exe else {}))
+        browser=p.chromium.launch(**launch_options())
         page=browser.new_page(viewport={'width':1440,'height':1100},reduced_motion='reduce')
         page.on('pageerror',lambda e:errors.append(str(e)));page.set_default_timeout(5000)
         page.set_content('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#071320"><div style="color:#b0bdcd;padding:8px 24px;font:12px system-ui">Component test · synthetic identities and invitations · no email sent</div></body></html>')
@@ -41,12 +42,9 @@ def main():
           return Response.json({orgId:org,invitations:rows,next:null});
         };
         ''')
-        page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/client.mjs')+';window.BrowserWorkspace=BrowserWorkspace;})();')
-        page.add_script_tag(content='(()=>{'+source('packages/browser-session/src/invitation-client.mjs')+';window.InvitationClient=InvitationClient;})();')
-        ui=source('apps/web/workbench/invitations.mjs')
-        ui=ui.replace('<link rel="stylesheet" href="/workbench/invitations.css">','<style>'+ (ROOT/'apps/web/workbench/invitations.css').read_text(encoding='utf-8')+'</style>')
-        page.add_script_tag(content='(()=>{'+ui+'})();')
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/invitation-client.mjs','apps/web/workbench/invitations.mjs']))
         page.evaluate("()=>{window.app=document.createElement('navyix-invitations');document.body.append(app);}")
+        inject_css(page, 'navyix-invitations', 'ui-kit.css', 'screen.css', 'invitations.css')
         page.get_by_label('Organization',exact=True).select_option(page.evaluate('org'))
         page.get_by_label('Recipient email').wait_for()
         check('only non-admin invitation roles appear',page.locator('#role option').evaluate_all('(rows)=>rows.map(x=>x.value)').count('OWNER')==0)
@@ -61,7 +59,12 @@ def main():
         page.get_by_label('Share this code privately').wait_for()
         retried=page.evaluate("calls.filter(x=>x.method==='POST').at(-1)")
         check('retry keeps the original identifier and body',first['key']==retried['key'] and first['body']==retried['body'])
-        check('one saved invitation is shown after lost-response recovery',page.locator('.records article').count()==1 and page.evaluate('receipts.size')==1)
+        check('one saved invitation is shown after lost-response recovery',page.locator('.records tbody tr:not(.k-empty-row)').count()==1 and page.evaluate('receipts.size')==1)
+        check('creation is announced by a status toast and next step links to team access',page.get_by_role('status').filter(has_text='Invitation created').count()==1 and page.get_by_role('link',name='Open team access').count()==1)
+        page.get_by_placeholder('Search by email, role or status…').fill('nobody')
+        check('history search shows a no-match state',page.get_by_role('button',name='Clear search').count()==1 and page.locator('.records tbody tr:not(.k-empty-row)').count()==0)
+        page.get_by_role('button',name='Clear search').click()
+        check('clearing history search restores the record',page.locator('.records tbody tr:not(.k-empty-row)').count()==1)
         page.get_by_role('button',name='Hide code').click()
         check('hiding the issued code removes it from the DOM',page.locator('#issued-code').count()==0)
         page.screenshot(path=str(out/'invitations-desktop.png'),full_page=True)
@@ -69,15 +72,19 @@ def main():
             page.set_viewport_size({'width':width,'height':1000})
             check('no page overflow at '+str(width),page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
             if width==390:page.screenshot(path=str(out/'invitations-mobile.png'),full_page=True)
+        page.get_by_role('button',name='Switch to light theme').click();page.set_viewport_size({'width':360,'height':1000})
+        check('light theme has no page overflow at 360px',page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        page.screenshot(path=str(out/'invitations-mobile-light.png'),full_page=True)
+        page.get_by_role('button',name='Switch to dark theme').click()
         page.get_by_role('button',name='Revoke',exact=True).click()
         page.get_by_role('dialog').wait_for()
-        check('revoke confirmation focuses Cancel',page.evaluate("app.shadowRoot.activeElement?.value==='cancel'"))
+        check('revoke confirmation focuses Cancel',page.evaluate("app.shadowRoot.activeElement?.textContent.trim()==='Cancel'"))
         page.get_by_role('button',name='Cancel',exact=True).click()
         check('cancelling revocation does not change the row',page.evaluate("rows[0].status==='pending'"))
         page.get_by_role('button',name='Revoke',exact=True).click()
         page.get_by_role('button',name='Revoke invitation',exact=True).click()
         page.wait_for_function("!app.busy && rows[0].status==='revoked'")
-        check('confirmed revocation is shown without changing membership',page.locator('.records .badge').inner_text().lower()=='revoked')
+        check('confirmed revocation is shown without changing membership',page.locator('.records .k-badge').inner_text().lower()=='revoked')
         page.get_by_label('Invitation code',exact=True).fill(page.evaluate('code'))
         page.get_by_role('button',name='Verify and review →').click()
         page.get_by_role('button',name='Accept invitation',exact=True).wait_for()
@@ -89,7 +96,7 @@ def main():
         check('no code appears in any requested URL',page.evaluate('calls.every(x=>!x.path.includes(code))'))
         page.evaluate("mode='denied'");page.get_by_role('button',name='Refresh',exact=True).click()
         page.get_by_role('alert').wait_for()
-        check('access denial clears prior invitation records',page.locator('.records article').count()==0)
+        check('access denial clears prior invitation records',page.locator('.records tbody tr:not(.k-empty-row)').count()==0)
         page.evaluate("app.channel.onmessage({data:'signed-out'})")
         page.get_by_role('button',name='Sign in securely →').wait_for()
         check('cross-tab sign-out clears sensitive page state',page.evaluate('!app.client.pending && !app.client.preview && !app.created && app.orgs.length===0'))

@@ -197,7 +197,7 @@ async function setup() {
   const sync = run('node scripts/sync-workbench.mjs', { quiet: true });
   sync.code === 0 ? ok('workbench assets synced') : warn(`workbench sync failed: ${sync.out.slice(-200)}`);
   doctor();
-  say('\nSetup complete. Start with: start.cmd  (or: node scripts/navyix.mjs start)');
+  say(`\nSetup complete. Start with: ${WIN ? 'start.cmd' : './navyix.sh start'}  (or: node scripts/navyix.mjs start)`);
   return 0;
 }
 
@@ -273,7 +273,7 @@ async function start() {
       if (a === 'ready' && w === 'ready') {
         ok(`api ready  http://127.0.0.1:${api}/v1/health`);
         ok(`web ready  http://127.0.0.1:${web}/   (workspace: /workspace)`);
-        say('\nStop with: stop.cmd  (or: node scripts/navyix.mjs stop)');
+        say(`\nStop with: ${WIN ? 'stop.cmd' : './navyix.sh stop'}  (or: node scripts/navyix.mjs stop)`);
         return 0;
       }
       const logs = `${tail(services[0].log)}\n${tail(services[1].log)}`;

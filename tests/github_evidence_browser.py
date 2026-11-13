@@ -3,22 +3,17 @@ import argparse
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from browser_path import launch_options
+from offline_bundle import bundle, inject_css
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--offline', action='store_true', required=True)
 parser.add_argument('--artifacts', default='/tmp/navyix-evidence-browser')
-parser.add_argument('--browser', default='/usr/bin/chromium')
+parser.add_argument('--browser', default=None)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-css = (root/'apps/web/workbench/evidence.css').read_text(encoding='utf-8')
-sources = []
-for path in ['packages/browser-session/src/client.mjs', 'packages/browser-session/src/evidence-client.mjs', 'apps/web/workbench/evidence.mjs']:
-    text = (root/path).read_text(encoding='utf-8')
-    text = '\n'.join(line for line in text.splitlines() if not line.startswith('import ')).replace('export class ', 'class ')
-    if path.endswith('evidence.mjs'):
-        text = text.replace('<link rel="stylesheet" href="/workbench/evidence.css">', '<style>'+css+'</style>')
-    sources.append(text)
+sources = [bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/evidence-client.mjs','apps/web/workbench/evidence.mjs'])]
 fixture = r'''
 window.calls=[];window.mode='success';window.delay=false;window.__channels=[];
 window.BroadcastChannel=class {constructor(name){this.name=name;window.__channels.push(this)} close(){} postMessage(){}};
@@ -49,7 +44,7 @@ def check(name, value):
     assert value, name
     checks.append(name)
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=args.browser,headless=True,args=['--no-sandbox'])
+    browser=p.chromium.launch(**launch_options(args.browser))
     page=browser.new_page(viewport={'width':1440,'height':1100},reduced_motion='reduce')
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body><navyix-evidence-workbench></navyix-evidence-workbench></body></html>')
@@ -70,11 +65,22 @@ with sync_playwright() as p:
     check('readiness is unchanged',page.get_by_text('Advisory · no readiness change',exact=True).count()==1)
     check('source link is exact run and attempt',page.get_by_role('link',name='View selected run').get_attribute('href').endswith('/825/attempts/2'))
     check('export is explicitly unsigned',page.get_by_text('Exported JSON is unsigned and editable.',exact=False).count()==1)
+    check('success is announced by a status toast, not an alert',page.get_by_role('status').filter(has_text='Evidence collected').count()==1 and page.get_by_role('alert').count()==0)
+    page.get_by_role('button',name='Details for Integration tests').click()
+    check('job detail opens in a drawer dialog',page.get_by_role('dialog').count()==1 and 'Still unverified' in page.get_by_role('dialog').inner_text())
+    page.keyboard.press('Escape')
+    check('drawer closes with Escape',page.get_by_role('dialog').count()==0)
+    check('next step links onward to history and readiness',page.get_by_role('link',name='Review readiness blockers').count()==1)
     page.screenshot(path=str(out/'evidence-desktop.png'),full_page=True)
     for width in [360,390,768,1440]:
         page.set_viewport_size({'width':width,'height':1050})
         check(f'no page overflow at {width}px',page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
         if width==390:page.screenshot(path=str(out/'evidence-mobile.png'),full_page=True)
+    page.get_by_role('button',name='Switch to light theme').click()
+    page.set_viewport_size({'width':360,'height':1050})
+    check('light theme has no overflow at 360px',page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
+    page.screenshot(path=str(out/'evidence-mobile-light.png'),full_page=True)
+    page.get_by_role('button',name='Switch to dark theme').click()
     page.set_viewport_size({'width':1440,'height':1100})
     page.get_by_label('Attempt',exact=True).fill('3')
     check('editing target immediately clears old observation',page.get_by_role('heading',name='Reported success',exact=True).count()==0)
