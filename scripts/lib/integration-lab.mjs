@@ -49,7 +49,14 @@ export function prerequisites(root, { version = process.versions.node, exists = 
   for (const file of REQUIRED) checks.push({ name: `File: ${file}`, passed: exists(resolve(root, file)) });
   for (const [directory, name] of DEPENDENCIES) {
     let passed = false;
-    try { passed = Boolean(dependency ? dependency(directory, name) : createRequire(resolve(root, directory, 'package.json')).resolve(name)); } catch { /* Explicitly blocked, never silently skipped. */ }
+    try {
+      if (dependency) passed = Boolean(dependency(directory, name));
+      else {
+        const req = createRequire(resolve(root, directory, 'package.json'));
+        // Some packages (Prisma 6.19) export a types-only main entry; their package.json still proves installation.
+        try { passed = Boolean(req.resolve(name)); } catch { passed = Boolean(req.resolve(`${name}/package.json`)); }
+      }
+    } catch { /* Explicitly blocked, never silently skipped. */ }
     checks.push({ name: `Installed: ${directory} → ${name}`, passed });
   }
   return checks;
@@ -144,7 +151,14 @@ export function runProcess(command, args, { cwd, env, input, timeout = 120_000, 
   });
 }
 export async function execute(root, settings, dependencies = {}) {
-  const { run = runProcess, read = readFileSync, resolvePackage = (directory, name) => createRequire(resolve(root, directory, 'package.json')).resolve(name),
+  const { run = runProcess, read = readFileSync, resolvePackage = (directory, name) => {
+    const req = createRequire(resolve(root, directory, 'package.json'));
+    try { return req.resolve(name); } catch {
+      // Prisma 6.19 exports a types-only main entry; run its declared CLI binary instead.
+      const manifest = req.resolve(`${name}/package.json`), bin = JSON.parse(readFileSync(manifest, 'utf8')).bin;
+      return resolve(manifest, '..', typeof bin === 'string' ? bin : bin[name]);
+    }
+  },
     sleep = ms => new Promise(done => setTimeout(done, ms)), signal, env = process.env, progress = () => {}, makeCredentials = credentials } = dependencies;
   const checks = dependencies.checks ?? prerequisites(root);
   const report = { schemaVersion: 1, scope: 'disposable-postgresql-and-real-jose', startedAt: new Date().toISOString(),

@@ -37,7 +37,14 @@ export function preflight(root, { nodeVersion = process.versions.node, exists = 
   }
   for (const [dir, pkg] of [['apps/web', 'next'], ['apps/web', 'pg'], ['apps/api', '@nestjs/core'], ['apps/api', '@prisma/client'], ['apps/api', 'prisma'], ['apps/api', '@typescript-eslint/parser'], ['packages/browser-session', 'jose']]) {
     let passed = false;
-    try { passed = dependency ? dependency(dir, pkg) : Boolean(createRequire(resolve(root, dir, 'package.json')).resolve(pkg)); } catch { /* Unmet prerequisite. */ }
+    try {
+      if (dependency) passed = dependency(dir, pkg);
+      else {
+        const req = createRequire(resolve(root, dir, 'package.json'));
+        // Types-only main entries (Prisma 6.19) cannot be resolved directly; package.json proves installation.
+        try { passed = Boolean(req.resolve(pkg)); } catch { passed = Boolean(req.resolve(`${pkg}/package.json`)); }
+      }
+    } catch { /* Unmet prerequisite. */ }
     checks.push({ name: `Installed: ${dir} → ${pkg}`, passed });
   }
   try {
