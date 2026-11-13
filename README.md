@@ -110,6 +110,20 @@ prove JOSE signatures, PostgreSQL RLS, Nest wiring or browser sign-in. The stric
 rather than skips when prerequisites are absent. Full application builds remain unverified because package
 registry access is unavailable; no lockfile has been fabricated.
 
+### Connected lab (G3: real sign-in, two organizations, rendered Next workspace)
+
+```sh
+node scripts/connected-lab.mjs                       # prerequisite check only; creates nothing
+node scripts/connected-lab.mjs --run --report .navyix/connected-lab/report.json
+```
+
+`--run` starts a disposable loopback-only Keycloak and PostgreSQL (TLS from a one-day per-run CA), the
+built Nest API and `next start`, and drives Chromium through real OIDC sign-in for owner, contributor,
+reviewer, viewer and a foreign-organization user. All secrets are random per run and redacted; containers
+are removed afterwards. Requires existing API/web builds and locally present `postgres:17-alpine` and
+`quay.io/keycloak/keycloak` images (never pulled by the lab). See [docs/CONNECTED_LAB.md](docs/CONNECTED_LAB.md)
+and the [G3 record](docs/G3_VALIDATION_2026-11-13.md) for what it does and does not prove.
+
 ## Full application development
 
 The stack remains Next.js/React/TypeScript, NestJS and PostgreSQL/Prisma. The homepage Three.js component
