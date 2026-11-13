@@ -1,6 +1,6 @@
 # Navyix project status
 
-Updated: 13 November 2026, 23:45 IST (session elapsed ≈ 4 h). Work is now done locally on `main` (previously directly from GitHub).
+Updated: 14 November 2026, 00:50 IST (session elapsed ≈ 5 h 5 min). Work is now done locally on `main` (previously directly from GitHub).
 This file is the running tracker: what is done, how long it took, what is next and a labelled estimate for it.
 It records executed evidence only. Estimates are estimates, not commitments. Sequencing stays in
 [DELIVERY_PLAN.md](DELIVERY_PLAN.md).
@@ -11,9 +11,9 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
 | Gates with executed evidence | G1 (build), G2 (database + JOSE), G3 (connected journey) and G4 (customer lifecycle) have their exit evidence below, scoped to local development; none is a production acceptance |
-| Local-session tasks completed (list below) | **26 of 26** |
-| Ordinary regression suite | 1118 tests: 1109 passed, 0 failed, 9 skipped (integration) — `node scripts/test-workspace.mjs` |
-| Connected lab (real Keycloak, two orgs, roles; G3 + G4) | **36/36 checks passed**, 0 not run (25 G3 + 11 G4; independently reproduced by the lead) |
+| Local-session tasks completed (list below) | **27 of 27** |
+| Ordinary regression suite | 1140 tests: 1130 passed, 0 failed, 10 skipped (integration) — `node scripts/test-workspace.mjs` |
+| Connected lab (real Keycloak, two orgs, roles; G3 + G4) | **41/41 checks passed**, 0 not run (25 G3 + 11 G4 + 5 G5; independently reproduced by the lead) |
 | Browser suites (Chromium, offline/component) | workflow 25, connected 22, ui-kit 13, team 35, journal 27, GitHub evidence 28, invitations 24, invitation recovery 22, organization workspace 16, organization directory 19 |
 | Strict lab, disposable PostgreSQL | **All steps passed** including 13 live lifecycle SQL tests (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
 | Dependency audit (`pnpm audit --prod`) | 25 → **0 known vulnerabilities** (overrides + NestJS 11) |
@@ -52,6 +52,7 @@ claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito)
 | 24 | G4 customer lifecycle, opt-in `NAVYIX_LIFECYCLE_ENABLED`: member suspend/reactivate/remove with last-owner and self-change protection, usage view, owner-only audited export, deletion *requests* plus a guarded operator script (dry run by default), `/workspace/members` screen, migration `202611130008_customer_lifecycle` (forced RLS). Lab now covers invitation create/accept/replay/revoked/expired through real sign-in | Commit `590dc61`; connected lab 36/36; members browser suite 21/21; see [G4_VALIDATION_2026-11-13.md](G4_VALIDATION_2026-11-13.md). Took ≈ 35 min agent time + 25 min verification. Two lab flakes found during verification and fixed (database readiness probe, duplicate-toast assertion) |
 | 25 | NestJS 10 → 11.2 (config 4, CLI 11); no source changes needed | Audit clean; suite 1109 pass; strict lab 94/94; connected lab 36/36 (re-run by the lead); API image builds. ≈ 8 min agent time + 15 min verification |
 | 26 | Launcher fix: a pnpm warning line was misread as "pnpm not usable", which triggered the `npm install -g pnpm@9.15.9` fallback on the developer machine. Version detection now tolerates warnings and the global-install fallback is removed | `doctor` re-run; note the machine's global pnpm was changed to 9.15.9 by that one run |
+| 27 | G5 part 1, opt-in `NAVYIX_AI_ENABLED` (off by default): owner-created approvals naming project, sources, provider, model, region and retention; requirement gap review and readiness explanation as cited drafts only; source access checked before context is built; hard input limits, daily budgets, injection hardening; `/workspace/assistant` screen; migration `202611130009_ai_assist` (forced RLS); Claude adapter (default `claude-opus-5-5`) plus a labelled fake provider for tests | Suite 1130 pass; evaluation set 23/23 **on the fake provider**; strict lab green; connected lab 41/41 (lead re-run). **G5 is NOT accepted**: no real provider call was ever made, so model quality, injection resistance against a real model, latency and cost are unproven. ≈ 41 min agent time + 20 min verification. See [G5_VALIDATION_2026-11-13.md](G5_VALIDATION_2026-11-13.md), [AI_ASSIST.md](AI_ASSIST.md) |
 
 ## Why the application failed to load
 
@@ -80,7 +81,7 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 | Next | What | Estimate |
 | --- | --- | --- |
 | 2 | G4 remainders: ownership transfer, restoring a removed member, single-member personal-data erasure, exports above 3.5 MB; billing needs a commercial decision | 2–3 days |
-| 4 | G5: approved-source AI (requirement gap review, readiness explanation) behind explicit approval records; durable evidence ingestion | 1–2 weeks; needs provider/region/retention decisions |
+| 4 | G5 acceptance: owner supplies an Anthropic key and confirms region/retention and the pending decisions in DECISIONS.md; run `node scripts/ai-eval.mjs --provider anthropic` and review real drafts. G5 part 2 (durable CI evidence ingestion and artifact association) is not built | 1 day with a key; part 2 about 1 week |
 | 5 | G6: cross-browser + screen-reader audit, load, backup/restore drills, runbooks, support owner, release approval | 1–2 weeks, needs real environment and owner decisions |
 | 6 | Cross-browser (Firefox/WebKit via Playwright) run of the existing browser suites | 0.5 day |
 
