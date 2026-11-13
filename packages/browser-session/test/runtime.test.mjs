@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBrowserRuntime } from '../src/runtime.mjs';
+import { createBrowserRuntime, publicOriginRequest } from '../src/runtime.mjs';
 const request = () => new Request('https://navyix.example/api/browser/session');
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -116,4 +116,15 @@ test('invalid runtime options fail at construction', () => {
     assert.throws(() => createBrowserRuntime(async () => {}, { retryAfterMs }));
   for (const name of ['enabled', 'onError', 'clock'])
     assert.throws(() => createBrowserRuntime(async () => {}, { [name]: null }));
+});
+test('publicOriginRequest re-bases the internal Next URL onto the configured origin, never the Host header', async () => {
+  const internal = new Request('http://localhost:3000/api/browser/proxy/v1/orgs?x=1', { method: 'POST',
+    headers: { host: 'evil.example', origin: 'https://navyix.example', 'content-type': 'application/json' }, body: '{"a":1}' });
+  const rebased = publicOriginRequest(internal, 'https://navyix.example');
+  assert.equal(rebased.url, 'https://navyix.example/api/browser/proxy/v1/orgs?x=1');
+  assert.equal(rebased.method, 'POST');
+  assert.equal(rebased.headers.get('origin'), 'https://navyix.example');
+  assert.equal(await rebased.text(), '{"a":1}');
+  assert.equal(publicOriginRequest(new Request('http://localhost:3000/workspace'), 'http://127.0.0.1:8080').url, 'http://127.0.0.1:8080/workspace');
+  assert.throws(() => publicOriginRequest(new Request('http://localhost/x'), 'https://navyix.example/path'), TypeError);
 });

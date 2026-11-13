@@ -57,3 +57,17 @@ export function createBrowserRuntime(initialize, {
     }
   };
 }
+/** Next.js `next start` builds request.url from its internal listener (e.g. http://localhost:PORT), never
+ * the public origin, so the handler's exact-origin check rejected every request. Re-base only the path and
+ * query onto the statically configured public origin. The Host/X-Forwarded-* headers are still never trusted,
+ * and the Origin/CSRF checks are unchanged.
+ */
+export function publicOriginRequest(request, origin) {
+  const configured = new URL(origin);
+  if (configured.origin !== origin) throw new TypeError('Expected a configured origin.');
+  const source = new URL(request.url);
+  const target = new URL(source.pathname + source.search, configured);
+  const init = { method: request.method, headers: request.headers, redirect: 'manual', signal: request.signal };
+  if (!['GET', 'HEAD'].includes(request.method) && request.body) Object.assign(init, { body: request.body, duplex: 'half' });
+  return new Request(target, init);
+}

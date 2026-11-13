@@ -15,3 +15,4 @@ export function createBrowserRuntime(
   initialize: () => Promise<(request: Request) => Promise<Response>>,
   options?: { enabled?: () => boolean; onError?: (code: string) => void; clock?: () => number; retryAfterMs?: number }
 ): (request: Request) => Promise<Response>;
+export function publicOriginRequest(request: Request, origin: string): Request;

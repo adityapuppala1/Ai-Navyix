@@ -34,7 +34,9 @@ test('API image code generation uses inert URLs with no migration or deployment 
 });
 test('provider validation precedes database allocation and failures close the created pool', () => {
   assert.ok(browser.indexOf('oidcClient(config, jose)') < browser.indexOf('new Pool('));
-  assert.match(browser, /try \{\s+await store\.assertSafe\(\);\s+return browserHandler/);
+  assert.match(browser, /try \{\s+await store\.assertSafe\(\);\s+const handle = browserHandler\(\{ config, store, oidc \}\);/);
+  // next start reports its internal listener URL; requests are evaluated at the configured public origin only.
+  assert.match(browser, /return \(request: Request\) => handle\(publicOriginRequest\(request, config\.origin\)\);/);
   assert.match(browser, /catch \(error\) \{\s+await pool\.end\(\);\s+throw error;/);
 });
 test('browser entry point delegates lifecycle and preserves production TLS/role validation', () => {

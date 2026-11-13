@@ -1,7 +1,7 @@
 import 'server-only';
 import { Pool } from 'pg';
 import * as jose from 'jose';
-import { browserConfig, browserHandler, oidcClient, PostgresSessions, createBrowserRuntime } from '@navyix/browser-session';
+import { browserConfig, browserHandler, oidcClient, PostgresSessions, createBrowserRuntime, publicOriginRequest } from '@navyix/browser-session';
 
 async function initialize(): Promise<(request: Request) => Promise<Response>> {
   const config = browserConfig(process.env);
@@ -19,7 +19,9 @@ async function initialize(): Promise<(request: Request) => Promise<Response>> {
   const store = new PostgresSessions(pool);
   try {
     await store.assertSafe();
-    return browserHandler({ config, store, oidc });
+    const handle = browserHandler({ config, store, oidc });
+    // next start exposes its internal listener URL; evaluate requests at the configured public origin.
+    return (request: Request) => handle(publicOriginRequest(request, config.origin));
   } catch (error) {
     await pool.end();
     throw error;
