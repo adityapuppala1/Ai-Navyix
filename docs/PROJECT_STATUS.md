@@ -1,6 +1,6 @@
 # Navyix project status
 
-Updated: 13 November 2026, 21:40 IST (session elapsed ≈ 1 h 55 min). Work is now done locally on `main` (previously directly from GitHub).
+Updated: 13 November 2026, 23:10 IST (session elapsed ≈ 3 h 25 min). Work is now done locally on `main` (previously directly from GitHub).
 This file is the running tracker: what is done, how long it took, what is next and a labelled estimate for it.
 It records executed evidence only. Estimates are estimates, not commitments. Sequencing stays in
 [DELIVERY_PLAN.md](DELIVERY_PLAN.md).
@@ -10,12 +10,12 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | Measure | Value |
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
-| Gates with executed evidence | G1 (build), G2 (database + JOSE) and G3 (connected journey) have their exit evidence below, scoped to local development; none is a production acceptance |
-| Local-session tasks completed (list below) | **22 of 22** |
-| Ordinary regression suite | 1088 tests: 1080 passed, 0 failed, 8 skipped (integration) — `node scripts/test-workspace.mjs` |
-| G3 connected lab (real Keycloak, two orgs, roles) | 25/25 checks passed (independently reproduced) |
+| Gates with executed evidence | G1 (build), G2 (database + JOSE), G3 (connected journey) and G4 (customer lifecycle) have their exit evidence below, scoped to local development; none is a production acceptance |
+| Local-session tasks completed (list below) | **24 of 24** |
+| Ordinary regression suite | 1118 tests: 1109 passed, 0 failed, 9 skipped (integration) — `node scripts/test-workspace.mjs` |
+| Connected lab (real Keycloak, two orgs, roles; G3 + G4) | **36/36 checks passed**, 0 not run (25 G3 + 11 G4; independently reproduced by the lead) |
 | Browser suites (Chromium, offline/component) | workflow 25, connected 22, ui-kit 13, team 35, journal 27, GitHub evidence 28, invitations 24, invitation recovery 22, organization workspace 16, organization directory 19 |
-| Strict lab, disposable PostgreSQL | **All 16 steps passed** (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
+| Strict lab, disposable PostgreSQL | **All steps passed** including 13 live lifecycle SQL tests (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
 | Dependency audit (`pnpm audit --prod`) | 25 → **1 moderate** (needs NestJS 11) |
 
 G1 and G2 exit evidence is recorded in the tables below; both are "accepted for this local development scope". Production
@@ -48,6 +48,8 @@ claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito)
 | 20 | Multi-OS: `.gitattributes`, OS-aware launcher messages, browser-path resolution in tests; real **Linux** run (Debian, Node 22) of setup, start, refused second start, health, stop; real bug fixed: bare `fetch` default threw "Illegal invocation" in browsers | Container log; commit `657244e` |
 | 21 | G3 connected journey against a real OIDC provider: `node scripts/connected-lab.mjs --run` (disposable Keycloak 26.4.7 over TLS, disposable PostgreSQL with separate roles, two organizations, owner/contributor/reviewer/viewer, rendered Next production server) | **25/25 checks passed, 0 failed, 0 not run**; reproduced independently by the lead (run `lead-verify`); containers removed; no secrets in report. See [G3_VALIDATION_2026-11-13.md](G3_VALIDATION_2026-11-13.md) |
 | 22 | Real product bug fixed: under `next start` every browser-boundary request was rejected with HOST_DENIED (exact-origin check saw Next's internal URL); now evaluated at the configured public origin (`publicOriginRequest`) | Regression test added; commit `52bfaa4`. Trade-off for security review: the handler no longer sees the request's own host (Host/X-Forwarded headers were never trusted; Origin + CSRF checks unchanged) |
+| 23 | Security review of `publicOriginRequest`: one real flaw fixed (a `//host` path could re-base the request off the configured origin; it failed closed) | Regression test; commit `afa773f`; reasoning in SECURITY.md |
+| 24 | G4 customer lifecycle, opt-in `NAVYIX_LIFECYCLE_ENABLED`: member suspend/reactivate/remove with last-owner and self-change protection, usage view, owner-only audited export, deletion *requests* plus a guarded operator script (dry run by default), `/workspace/members` screen, migration `202611130008_customer_lifecycle` (forced RLS). Lab now covers invitation create/accept/replay/revoked/expired through real sign-in | Commit `590dc61`; connected lab 36/36; members browser suite 21/21; see [G4_VALIDATION_2026-11-13.md](G4_VALIDATION_2026-11-13.md). Took ≈ 35 min agent time + 25 min verification. Two lab flakes found during verification and fixed (database readiness probe, duplicate-toast assertion) |
 
 ## Why the application failed to load
 
@@ -78,9 +80,8 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 
 | Next | What | Estimate |
 | --- | --- | --- |
-| 1 | Security review of `publicOriginRequest` and the lab's SQL membership seeding; extend the connected lab to invitation acceptance, GitHub evidence and Cognito-profile tokens | 0.5–1 day (G3 itself took ≈ 40 min of agent time) |
-| 2 | NestJS 11 migration to clear the last audit finding | 0.5 day |
-| 3 | G4 acceptance: run the invitation/lifecycle code through the connected lab (replay, revocation, ownership loss); member removal/suspension, quota visibility, export and deletion procedures are not implemented | 2–3 days |
+| 1 | NestJS 10 → 11 migration to clear the last audit finding | 0.5 day |
+| 2 | G4 remainders: ownership transfer, restoring a removed member, single-member personal-data erasure, exports above 3.5 MB; billing needs a commercial decision | 2–3 days |
 | 4 | G5: approved-source AI (requirement gap review, readiness explanation) behind explicit approval records; durable evidence ingestion | 1–2 weeks; needs provider/region/retention decisions |
 | 5 | G6: cross-browser + screen-reader audit, load, backup/restore drills, runbooks, support owner, release approval | 1–2 weeks, needs real environment and owner decisions |
 | 6 | Cross-browser (Firefox/WebKit via Playwright) run of the existing browser suites | 0.5 day |
