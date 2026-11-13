@@ -61,9 +61,28 @@ The lab now includes `team-live.test.mjs` with real function/RLS/revision/audit 
 
 Rollback of an application rollout means disable TEAM on API and web, leaving existing data/audit records intact. Do not drop schemas or delete memberships to roll back UI code. This increment adds no dependencies, CI events or automatic migrations.
 
+## Relation to organization lifecycle (G4)
+
+The G4 gap review against this document found the project-access administration needed for G4 already
+present: an owner/admin adds an existing organization member to a project (`active:true` with revision 0
+creates the grant) and removes project access (`active:false`). No new project-access endpoint was added.
+
+Organization-level suspension/removal lives on **Members & data** (`docs/DATA_LIFECYCLE.md`):
+
+- Suspending a member leaves project grants in place but every request is denied because organization
+  membership is inactive; the directory here shows them as organization-inactive and they cannot receive a
+  new active grant.
+- Removing a member also switches **off** all their project grants in the organization (the lifecycle
+  function can only set `active=false` on project access, never grant it). Grants bump `accessRevision`.
+- Removal is refused while the member is the only active OWNER/ADMIN of a project; grant another project
+  administrator here first.
+
+Still not implemented: organization owners who are not project members cannot manage that project's team
+(by design both roles must be OWNER/ADMIN), and project ownership transfer.
+
 ## Remaining acceptance and product work
 
-Full lockfile/typecheck/lint/Next/Nest/container builds, actual restricted-role PostgreSQL migrations, real OIDC login, two-organization rendered browser tests, accessibility/security/load/recovery validation remain gates. Invitations, organization signup, owner transfer, trusted GitHub evidence and approved-source AI are later features, not implemented by this panel.
+Full lockfile/typecheck/lint/Next/Nest/container builds, actual restricted-role PostgreSQL migrations, real OIDC login, two-organization rendered browser tests, accessibility/security/load/recovery validation remain gates. Organization signup, owner transfer, trusted GitHub evidence and approved-source AI are later features, not implemented by this panel.
 
 Design references: PostgreSQL CREATE FUNCTION security guidance and OWASP Authorization Cheat Sheet. These support the controls; they do not certify this unexecuted migration.
 - https://www.postgresql.org/docs/16/sql-createfunction.html

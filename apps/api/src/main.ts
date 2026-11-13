@@ -27,6 +27,9 @@ async function bootstrap(): Promise<void> {
   const invitationsEnabled = process.env.NAVYIX_INVITATIONS_ENABLED;
   if (invitationsEnabled && !['true', 'false'].includes(invitationsEnabled)) throw new Error('NAVYIX_INVITATIONS_ENABLED must be true or false.');
   if (invitationsEnabled === 'true' && enabled !== 'true') throw new Error('Invitations require the authenticated API.');
+  const lifecycleEnabled = process.env.NAVYIX_LIFECYCLE_ENABLED;
+  if (lifecycleEnabled && !['true', 'false'].includes(lifecycleEnabled)) throw new Error('NAVYIX_LIFECYCLE_ENABLED must be true or false.');
+  if (lifecycleEnabled === 'true' && enabled !== 'true') throw new Error('Organization lifecycle requires the authenticated API.');
   let disconnect: (() => Promise<void>) | undefined;
   try {
     if (enabled === 'true') {
@@ -54,6 +57,16 @@ async function bootstrap(): Promise<void> {
           service: new runtime.InvitationService(invitationRepository, {
             key: invitationConfig.key, identity: new runtime.InvitationIdentity(invitationConfig)
           }),
+          authenticate: runtime.createAuthenticator(config, jose),
+          onError: event => console.error(JSON.stringify(event))
+        }));
+      }
+      if (lifecycleEnabled === 'true') {
+        const lifecycleRepository = new runtime.PrismaLifecycleRepository(database);
+        await lifecycleRepository.assertRuntime();
+        // Mounted before the ordinary /v1/orgs handler; unrelated routes pass through.
+        app.use('/v1', runtime.createLifecycleHandler({
+          service: new runtime.LifecycleService(lifecycleRepository),
           authenticate: runtime.createAuthenticator(config, jose),
           onError: event => console.error(JSON.stringify(event))
         }));

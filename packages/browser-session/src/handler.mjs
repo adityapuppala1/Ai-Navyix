@@ -3,6 +3,7 @@ import { randomToken, hash, challenge, equal, seal, unseal } from './crypto.mjs'
 import { limitedText, discardBody } from './body.mjs';
 import { organizationProxyTarget } from './organization-route.mjs';
 import { invitationProxyTarget } from './invitation-route.mjs';
+import { lifecycleProxyTarget } from './lifecycle-route.mjs';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const id = new RegExp(`^${UUID}$`, 'i');
@@ -31,6 +32,8 @@ function redirect(location, cookies) {
 function proxyTarget(url, method) {
   const invitationTarget = invitationProxyTarget(url, method);
   if (invitationTarget) return invitationTarget;
+  const lifecycleTarget = lifecycleProxyTarget(url, method);
+  if (lifecycleTarget) return lifecycleTarget;
   const organizationTarget = organizationProxyTarget(url, method);
   if (organizationTarget) return organizationTarget;
   const route = new RegExp(`^/api/browser/api/orgs/(${UUID})/projects(?:/(${UUID})(?:/(commands|readiness|report-template|github-evidence|github-observations(?:/${UUID})?|team|team/commands|assessments/ASM-\\d{3}))?)?$`, 'i').exec(url.pathname);
@@ -152,7 +155,9 @@ export function browserHandler({ config, store, oidc, fetcher = fetch, clock = D
         return json({ error: { code: 'SESSION_EXPIRED', message: 'Sign in again.' } }, 401, [expiredCookie(config.sessionCookie)]);
       }
       const evidenceRead = req.method === 'GET' && /\/(?:github-evidence|github-observations)(?:[/?]|$)/.test(target);
-      if (![200, 201, 400, 403, 404, 409, 413, 415, ...(evidenceRead ? [429, 502, 503] : [])].includes(response.status)) reject(502, 'BACKEND_UNAVAILABLE', 'The server could not confirm this operation. Retry the same request.');
+      // Recipient verification is rate limited per subject (429 = not executed); forward it instead of reporting an uncertain write.
+      const invitationRecipient = /^\/v1\/me\/invitations\/(?:preview|accept)$/.test(target);
+      if (![200, 201, 400, 403, 404, 409, 413, 415, ...(evidenceRead ? [429, 502, 503] : invitationRecipient ? [429] : [])].includes(response.status)) reject(502, 'BACKEND_UNAVAILABLE', 'The server could not confirm this operation. Retry the same request.');
       return json(value, response.status); // Upstream cookies, redirects and caching headers are never forwarded.
     } catch (error) {
       if (path === '/api/browser/callback') return redirect(`${config.origin}/workspace?login=failed`, [expiredCookie(config.loginCookie)]);

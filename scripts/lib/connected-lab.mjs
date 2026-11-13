@@ -24,13 +24,17 @@ const HEX_ID = /^[a-f0-9]{64}$/;
 const USAGE = 'Usage: node scripts/connected-lab.mjs [--run] [--report PATH] [--keycloak-image quay.io/keycloak/keycloak:MAJOR.MINOR[.PATCH]|quay.io/keycloak/keycloak@sha256:DIGEST] [--python PATH]';
 const fail = message => { throw new Error(message); };
 
-/** Test users: org A covers every non-admin role; org B is the foreign tenant. */
+/** Test users: org A covers every non-admin role; org B is the foreign tenant; invitees start with no organization. */
 export const USERS = Object.freeze([
   { key: 'ownerA', org: 'A', role: 'OWNER', first: 'Avery', last: 'Owner' },
   { key: 'contributorA', org: 'A', role: 'CONTRIBUTOR', first: 'Casey', last: 'Contributor' },
   { key: 'reviewerA', org: 'A', role: 'REVIEWER', first: 'Riley', last: 'Reviewer' },
   { key: 'viewerA', org: 'A', role: 'VIEWER', first: 'Val', last: 'Viewer' },
-  { key: 'ownerB', org: 'B', role: 'OWNER', first: 'Blake', last: 'Foreign' }
+  { key: 'ownerB', org: 'B', role: 'OWNER', first: 'Blake', last: 'Foreign' },
+  // G4: verified identities with NO membership row. They join only through an owner's invitation.
+  { key: 'inviteeA', org: null, role: null, invite: true, first: 'Indy', last: 'Invitee' },
+  { key: 'revokedA', org: null, role: null, invite: true, first: 'Rory', last: 'Revoked' },
+  { key: 'expiredA', org: null, role: null, invite: true, first: 'Eden', last: 'Expired' }
 ]);
 
 export function options(args) {
@@ -55,7 +59,7 @@ export function options(args) {
 }
 
 const REQUIRED = [
-  'apps/api/dist/main.js', 'apps/web/.next/BUILD_ID', 'apps/web/public/workbench/connected.mjs',
+  'apps/api/dist/main.js', 'apps/web/.next/BUILD_ID', 'apps/web/public/workbench/connected.mjs', 'apps/web/public/workbench/members.mjs',
   'apps/api/prisma/schema.prisma', 'apps/api/prisma/roles.sql', 'apps/api/prisma/browser-roles.sql',
   'apps/api/scripts/bootstrap-organization.mjs', 'tests/connected_lab_browser.py', 'tests/browser_path.py'
 ];
@@ -168,7 +172,7 @@ export function databaseUrls(c, port, caFile) {
 }
 
 const FLAGS = { NAVYIX_API_ENABLED: 'true', NAVYIX_TEAM_ENABLED: 'true', NAVYIX_JOURNAL_ENABLED: 'true',
-  NAVYIX_DIRECTORY_ENABLED: 'true', NAVYIX_INVITATIONS_ENABLED: 'true', NAVYIX_GITHUB_ENABLED: 'false' };
+  NAVYIX_DIRECTORY_ENABLED: 'true', NAVYIX_INVITATIONS_ENABLED: 'true', NAVYIX_LIFECYCLE_ENABLED: 'true', NAVYIX_GITHUB_ENABLED: 'false' };
 export function apiEnvironment(base, c, { urls, idp, apiPort, caFile }) {
   return { ...base, ...FLAGS, NODE_ENV: 'test', DATABASE_URL: urls.runtime, MIGRATION_DATABASE_URL: '',
     OIDC_ISSUER: idp.issuer, OIDC_JWKS_URL: idp.jwks, OIDC_TOKEN_PROFILE: 'jwt-access', OIDC_AUDIENCE: AUDIENCE,
@@ -190,7 +194,8 @@ const sqlText = value => `'${String(value).replace(/'/g, "''")}'`;
 export function membershipSql(c, issuer, orgA) {
   if (!UUID.test(orgA)) fail('Invalid organization identifier.');
   const lines = ['BEGIN;'];
-  for (const u of Object.values(c.users).filter(u => u.org === 'A' && u.role !== 'OWNER')) {
+  // Invitees are never provisioned here: G4 requires that they onboard through the product invitation flow.
+  for (const u of Object.values(c.users).filter(u => u.org === 'A' && u.role !== 'OWNER' && !u.invite)) {
     const userId = randomUUID();
     lines.push(`INSERT INTO "User"(id,"oidcIssuer","oidcSubject",email) VALUES (${sqlText(userId)},${sqlText(issuer)},${sqlText(u.subject)},${sqlText(u.email)});`,
       `INSERT INTO "Membership"(id,"orgId","userId",role) VALUES (${sqlText(randomUUID())},${sqlText(orgA)},${sqlText(userId)},${sqlText(u.role)});`,
@@ -260,10 +265,12 @@ export async function execute(root, settings, dependencies = {}) {
   const { run = runProcess, signal, env = process.env, progress = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)),
     makeCredentials = credentials, pickPort = freePort, service = startService, fetchUrl = probe } = dependencies;
   const checks = dependencies.checks ?? prerequisites(root);
-  const report = { schemaVersion: 1, gate: 'G3', scope: 'disposable Keycloak + PostgreSQL, real Nest API and Next production build, Chromium',
+  const report = { schemaVersion: 1, gate: 'G3+G4', scope: 'disposable Keycloak + PostgreSQL, real Nest API and Next production build, Chromium',
     startedAt: new Date().toISOString(), status: 'blocked', checks, steps: [], cleanup: { status: 'not-created' },
     notProven: ['Production identity provider (e.g. Cognito) and its claim profile', 'Firefox/WebKit and mobile browsers', 'HTTPS public origin with __Host- cookies behind a real proxy',
-      'Load, availability, backup/recovery', 'Container images of the app', 'Real GitHub evidence collection (disabled in the lab)'] };
+      'Load, availability, backup/recovery', 'Container images of the app', 'Real GitHub evidence collection (disabled in the lab)',
+      'Expired invitation is simulated by shifting its stored timestamps with administrative SQL (no wall-clock wait)',
+      'Organization deletion processing (operator script) is exercised by the strict integration lab, not this browser journey'] };
   let c, safeEnv, secrets = [], workDir, completed = false;
   const containers = [];
   const services = [];

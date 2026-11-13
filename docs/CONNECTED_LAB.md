@@ -1,4 +1,4 @@
-# Connected lab (delivery gate G3)
+# Connected lab (delivery gates G3 and G4)
 
 `scripts/connected-lab.mjs` runs the rendered Navyix workspace end to end against a real, disposable
 OpenID Connect provider and a disposable PostgreSQL. It is a manual developer command: no CI trigger,
@@ -59,6 +59,18 @@ limits enforced by the server; foreign-organization denial at the API and indepe
 CSRF/foreign-Origin and bearer-header refusal; cross-tab logout; server-side session expiry; team and
 evidence-history screens in the same session.
 
+## G4 customer-lifecycle checks (added 2026-11-13)
+
+The same run (`NAVYIX_LIFECYCLE_ENABLED=true` in the child environments) adds three Keycloak users who have
+**no membership row** (`inviteeA`, `revokedA`, `expiredA`; never provisioned by `membershipSql()`) and checks,
+through the real sign-in and rendered screens: invitation creation by the owner (only a hash is stored),
+acceptance by the verified recipient who then sees the organization without being given its UUID, replay of the
+used code by the same recipient and by another verified account, revoked and expired codes, suspension on the
+Members screen denying the member's next request and reactivation restoring it, removal ending organization and
+project access with an audited trace, last-owner protection, org B denial on every lifecycle endpoint, the usage
+card matching PostgreSQL counts, and the owner export as an actual browser download (org A only, no token
+hashes, audited). Preview→accept pairs wait 1.3 s because recipient verification is rate limited per subject.
+
 ## What it does NOT prove
 
 - A production identity provider (e.g. Cognito, `cognito-access` profile) or its account lifecycle.
@@ -66,7 +78,9 @@ evidence-history screens in the same session.
 - Firefox, WebKit, mobile browsers, accessibility certification, load, availability, backup/recovery.
 - Real token expiry over time (expiry is simulated by moving the server session's expiry into the past).
 - Provider-side logout: signing out of Navyix leaves the Keycloak SSO session active (documented behavior).
-- Invitations acceptance and GitHub evidence collection (enabled/disabled respectively but not exercised).
+- GitHub evidence collection (disabled in the lab).
+- Real invitation expiry over time (the expired case shifts the stored timestamps with administrative SQL).
+- Organization deletion processing (the operator script is exercised by the strict integration lab instead).
 - App container images. Keycloak `start-dev` is not a production configuration.
 
 ## Cleanup

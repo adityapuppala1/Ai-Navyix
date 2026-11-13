@@ -143,6 +143,16 @@ Strict mode fails instead of skipping when prerequisites are missing. Default `p
 clearly reports unconfigured integrations as skipped. Only after these gates and review should a
 developer set NAVYIX_API_ENABLED=true and start `pnpm --filter @navyix/api dev` on loopback.
 
+## Organization lifecycle switch (G4)
+
+`NAVYIX_LIFECYCLE_ENABLED` (default unset/false; must be `true` or `false`) mounts the member
+suspension/reactivation/removal, usage, export and deletion-request routes under
+`/v1/orgs/:org/lifecycle/...`. The API refuses to start with it `true` unless `NAVYIX_API_ENABLED=true`, and it
+asserts migration `202611130008_customer_lifecycle` (three forced-RLS tables, `SECURITY DEFINER` function owned
+by the NOLOGIN `navyix_lifecycle_executor`) before mounting. The web shows `/workspace/members` only with
+`NAVYIX_BROWSER_ENABLED=true` and `NAVYIX_LIFECYCLE_ENABLED=true`. Contract and procedures:
+`docs/DATA_LIFECYCLE.md`.
+
 ## HTTP contract
 
 All paths below begin with `/v1/orgs/{organizationUuid}/projects`. All responses are JSON and no-store.

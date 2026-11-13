@@ -19,6 +19,7 @@ const REQUIRED = [
   'packages/server/test/workflow-shape-live.test.mjs',
   'packages/server/test/directory-live.test.mjs',
   'packages/server/test/invitations-live.test.mjs',
+  'packages/server/test/lifecycle-live.test.mjs',
   'packages/browser-session/test/integration.test.mjs',
   'packages/server/test/acceptance-live.test.mjs', 'scripts/verify-workspace.mjs'
 ];
@@ -211,7 +212,7 @@ export async function execute(root, settings, dependencies = {}) {
     const port = databasePort((await step('Verify loopback-only database binding', 'docker', ['port', containerId, '5432/tcp'])).stdout);
     let ready = false;
     for (let attempt = 0; attempt < 40; attempt++) {
-      const health = await step(`PostgreSQL readiness ${attempt + 1}`, 'docker', ['exec', containerId, 'pg_isready', '-U', 'postgres', '-d', c.database], { timeout: 5000 }, { optional: true });
+      const health = await step(`PostgreSQL readiness ${attempt + 1}`, 'docker', ['exec', containerId, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', c.database], { timeout: 5000 }, { optional: true });
       if (health.status === 0 && !health.error) { ready = true; break; }
       await sleep(500);
     }
@@ -229,7 +230,8 @@ export async function execute(root, settings, dependencies = {}) {
       ['--test', '--test-concurrency=1', '--test-reporter=tap', 'packages/server/test/integration.test.mjs',
         'packages/browser-session/test/integration.test.mjs', 'packages/server/test/acceptance-live.test.mjs',
         'packages/server/test/team-live.test.mjs', 'packages/server/test/journal-live.test.mjs',
-        'packages/server/test/workflow-shape-live.test.mjs', 'packages/server/test/directory-live.test.mjs', 'packages/server/test/invitations-live.test.mjs'],
+        'packages/server/test/workflow-shape-live.test.mjs', 'packages/server/test/directory-live.test.mjs', 'packages/server/test/invitations-live.test.mjs',
+        'packages/server/test/lifecycle-live.test.mjs'],
       { env: databaseEnv, timeout: 240_000 });
     report.integration = tapSummary(integrations.stdout);
     if (settings.full) {

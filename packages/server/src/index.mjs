@@ -13,3 +13,5 @@ export { InvitationService } from './invitations.mjs';
 export { invitationConfig, InvitationIdentity } from './invitation-identity.mjs';
 export { PrismaInvitationRepository } from './invitation-repository.mjs';
 export { createInvitationHandler } from './invitation-http.mjs';
+export { LifecycleService, PrismaLifecycleRepository } from './lifecycle.mjs';
+export { createLifecycleHandler } from './lifecycle-http.mjs';

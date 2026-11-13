@@ -65,9 +65,28 @@ Acceptance atomically consumes the code, creates only the allowed missing identi
 
 As elsewhere, database session context is not proof against arbitrary application compromise. The shared DB login must remain protected, and the API verifier/UserInfo binding are part of the security boundary. Query-text tests cannot prove the SQL function or its policies are safe. Review and run the live suite before enabling this migration's functionality.
 
+## Lifecycle after acceptance (G4)
+
+Membership created by an invitation is managed on **Members & data** (`docs/DATA_LIFECYCLE.md`): owners and
+administrators can suspend, reactivate or remove it. A suspended or removed member is denied on the next
+request. A removed member cannot rejoin through a new invitation (an existing inactive membership is never
+restored by acceptance); restoring it is an administrative operation. Pending invitations count toward the
+usage card (`pendingInvitations` of 50, `invitationRecords` of 200).
+
+The connected lab (`docs/CONNECTED_LAB.md`) now exercises, through the real Keycloak sign-in and the rendered
+screens: creation by the owner, acceptance by a verified recipient with no prior membership (no organization
+UUID handed out), denial of a replayed used code and of the same code used by another verified account,
+revoked and expired codes. See `docs/G4_VALIDATION_2026-11-13.md` for what was actually executed.
+
+Bug found by that run and fixed: recipient verification is rate limited per subject (one UserInfo check per
+second, `429 INVITATION_BACKOFF`). Accepting within a second of the preview returned 429, which the browser
+boundary converted into `502 "could not confirm"` — reporting a request that certainly did not execute as an
+uncertain write. The boundary now forwards 429 for `me/invitations/preview|accept` only; the client keeps the
+original request for a retry with the same idempotency key.
+
 ## Pilot bounds and remaining work
 
-The function limits each organization to 50 live pending invitations and 200 retained invitation records. There is no silent eviction. Retention/deletion workflows and administrative membership restoration are separate work. UserInfo has a five-second deadline, 32 KB response limit, bounded chunk count, four concurrent requests per process and short subject backoff. These are process-local guards, not distributed rate limiting or a production abuse-control program.
+The function limits each organization to 50 live pending invitations and 200 retained invitation records. There is no silent eviction. Retention and organization deletion are documented in `docs/DATA_LIFECYCLE.md`; restoring a removed membership remains an administrative operation. UserInfo has a five-second deadline, 32 KB response limit, bounded chunk count, four concurrent requests per process and short subject backoff. These are process-local guards, not distributed rate limiting or a production abuse-control program.
 
 No automated mail delivery, resend campaign, provider signup, multi-provider account linking, automated deployment or hosted AI is enabled. Production rollout still needs complete builds, actual SQL/role tests, real provider login/UserInfo, real browser-origin cookie behavior, distributed quotas, log review, retention, accessibility, cross-browser and recovery acceptance.
 

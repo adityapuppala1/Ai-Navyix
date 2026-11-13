@@ -47,3 +47,10 @@ export function createInvitationHandler(options: {
   authenticate: (authorization: string | undefined) => Promise<Principal>;
   onError?: (event: { requestId: string; code: string }) => void;
 }): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;
+export class PrismaLifecycleRepository { constructor(prisma: unknown); assertRuntime(): Promise<void>; }
+export class LifecycleService { constructor(repository: PrismaLifecycleRepository); }
+export function createLifecycleHandler(options: {
+  service: LifecycleService;
+  authenticate: (authorization: string | undefined) => Promise<Principal>;
+  onError?: (event: { requestId: string; code: string }) => void;
+}): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;

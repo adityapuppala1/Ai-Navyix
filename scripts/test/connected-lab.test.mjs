@@ -29,7 +29,11 @@ test('credentials are random per run, distinct and all redactable', () => {
   const secrets = secretsOf(a);
   assert.equal(new Set(secrets).size, secrets.length);
   assert.equal(secrets.length, 6 + Object.keys(a.users).length);
-  assert.deepEqual(Object.values(a.users).map(u => `${u.org}:${u.role}`).sort(), ['A:CONTRIBUTOR', 'A:OWNER', 'A:REVIEWER', 'A:VIEWER', 'B:OWNER']);
+  assert.deepEqual(Object.values(a.users).filter(u => !u.invite).map(u => `${u.org}:${u.role}`).sort(), ['A:CONTRIBUTOR', 'A:OWNER', 'A:REVIEWER', 'A:VIEWER', 'B:OWNER']);
+  // G4 invitees start with no organization and no role; only the product invitation flow can add them.
+  assert.deepEqual(Object.values(a.users).filter(u => u.invite).map(u => [u.key, u.org, u.role]), [['inviteeA', null, null], ['revokedA', null, null], ['expiredA', null, null]]);
+  const sql = membershipSql(a, 'https://issuer.test', RUN);
+  for (const key of ['inviteeA', 'revokedA', 'expiredA']) assert.ok(!sql.includes(a.users[key].subject), key);
   assert.throws(() => credentials('not-a-uuid'));
 });
 

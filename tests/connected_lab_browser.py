@@ -1,4 +1,4 @@
-"""G3 rendered journey for scripts/connected-lab.mjs. Not a standalone test.
+"""G3 + G4 rendered journey for scripts/connected-lab.mjs. Not a standalone test.
 
 Reads the lab configuration (including per-run random passwords) from stdin, drives Chromium against
 the real Next origin, signs in through the disposable Keycloak login form, and prints one JSON result
@@ -38,6 +38,17 @@ CHECKS: list[tuple[str, str]] = [
     ('foreign-directory', 'Org B user directory shows only org B'),
     ('foreign-api-denied', 'Org B user requests for org A project IDs (read, write, readiness, team) are denied at the API'),
     ('foreign-db-denied', 'Independently at PostgreSQL: RLS as the runtime role with the org B identity returns no org A rows; org A revision unchanged'),
+    ('invite-create', 'G4: Owner creates an invitation through the Invitations screen; only a one-time code is shown (no email is sent)'),
+    ('invite-accept', 'G4: A verified recipient with no membership signs in, accepts the code and then sees the organization (no organization UUID distributed)'),
+    ('invite-replay', 'G4: Replaying a used invitation code (same recipient, new request) and using it as a different verified account are denied'),
+    ('invite-revoked', 'G4: A revoked invitation cannot be previewed or accepted by its recipient'),
+    ('invite-expired', 'G4: An expired invitation cannot be previewed or accepted (expiry simulated by shifting stored timestamps)'),
+    ('member-suspend', "G4: Owner suspends the new member on the Members screen; the member's next request is denied and reactivation restores access"),
+    ('member-remove', 'G4: Owner removes the member; organization and project access end, and the change is audited in PostgreSQL'),
+    ('last-owner', 'G4: The only owner cannot suspend or remove themselves (server refuses; UI offers no control)'),
+    ('lifecycle-foreign-denied', 'G4: Org B owner is denied every org A lifecycle endpoint (members, usage, export, member change, deletion request)'),
+    ('usage-screen', 'G4: Usage card shows counts that match PostgreSQL rows'),
+    ('export-download', 'G4: Owner export is an actual browser download of org A records only, without invitation token hashes, and is audited'),
     ('csrf-denied', 'Mutations without the CSRF token, or with a foreign Origin, are rejected and not forwarded'),
     ('bearer-refused', 'A request carrying its own Authorization header is refused by the browser boundary'),
     ('cross-tab-logout', 'Sign out in one tab clears another tab; the cookie is removed and reload stays signed out'),
@@ -47,6 +58,7 @@ CHECKS: list[tuple[str, str]] = [
 results: dict[str, dict] = {}
 secrets: list[str] = []
 COOKIE = 'navyix-dev-session'
+BACKOFF_MS = 1300  # > InvitationIdentity per-subject verification backoff
 
 
 def scrub(text: str) -> str:
@@ -197,6 +209,7 @@ class Journey:
                 self.owner_journey()
                 self.role_journeys()
                 self.foreign_tenant()
+                self.lifecycle_journey()
                 self.boundary_checks()
                 self.session_lifecycle()
                 self.check('no-page-errors', lambda: (_ for _ in ()).throw(AssertionError(self.errors)) if self.errors else None)
@@ -353,7 +366,8 @@ class Journey:
                 form.locator('select').select_option(role)
                 form.get_by_role('button', name='Grant access').click()
                 page.get_by_role('button', name='Confirm change', exact=True).click()
-                expect(page.get_by_text('Project access updated and recorded.', exact=True)).to_be_visible()
+                # A dismissed toast stays in the DOM during its exit animation; assert on the newest one.
+                expect(page.get_by_text('Project access updated and recorded.', exact=True).last).to_be_visible()
             self.shot(page, 'team-granted')
             rows = self.sql(f"""SELECT json_agg(json_build_object('role', pm.role, 'active', pm.active) ORDER BY pm.role)
               FROM "ProjectMembership" pm WHERE pm."projectId"='{self.project_id}';""")
@@ -502,6 +516,228 @@ class Journey:
             return {'rlsWithOrgAContext': as_a, 'rlsWithOrgBContext': as_b, 'orgARevisionUnchanged': after}
         self.check('foreign-db-denied', db_denied)
         ctx.close()
+
+    # ---------- G4 customer lifecycle ----------
+    def user_id(self, key):
+        return self.sql(f"SELECT id FROM \"User\" WHERE \"oidcSubject\"='{self.cfg['users'][key]['subject']}';")
+
+    def create_invite(self, page, key):
+        page.goto(self.origin + '/workspace/invitations')
+        page.wait_for_load_state('networkidle')
+        page.locator('navyix-invitations #org').select_option(self.cfg['orgA'])
+        page.wait_for_load_state('networkidle')
+        page.locator('navyix-invitations #email').fill(self.cfg['users'][key]['email'])
+        page.get_by_role('button', name='Create invitation →', exact=True).click()
+        code = page.locator('navyix-invitations #issued-code')
+        expect(code).to_be_visible()
+        value = code.input_value()
+        assert value.startswith('nvi1.') and len(value) == 48, 'unexpected code shape'
+        secrets.append(value)
+        return value
+
+    def preview(self, page, code):
+        return self.api(page, 'POST', 'api/me/invitations/preview', {'code': code})
+
+    def lifecycle_journey(self):
+        owner = self.owner
+        a = self.cfg['orgA']
+        codes = {}
+
+        def invite_create():
+            codes['invitee'] = self.create_invite(owner, 'inviteeA')
+            self.shot(owner, 'invitation-created')
+            row = json.loads(self.sql(f"""SELECT json_build_object('state',state,'role',role,'hashed',token_hash ~ '^[a-f0-9]{{64}}$')
+              FROM navyix_invitations.invitation WHERE email='{self.cfg['users']['inviteeA']['email']}';"""))
+            assert row == {'state': 'pending', 'role': 'VIEWER', 'hashed': True}, row
+            assert self.sql(f"SELECT count(*) FROM navyix_invitations.invitation WHERE token_hash='{codes['invitee']}';") == '0'
+            return {'stored': row}
+        self.check('invite-create', invite_create, owner)
+
+        ctx = self.invitee_ctx = self.context()
+        page = self.invitee = self.sign_in(ctx, 'inviteeA')
+
+        def invite_accept():
+            before = self.api(page, 'GET', 'api/me/organizations?limit=50')
+            assert before['status'] in (200, 404) and not (before['data'] or {}).get('organizations'), before
+            assert self.sql(f"SELECT count(*) FROM \"User\" WHERE \"oidcSubject\"='{self.cfg['users']['inviteeA']['subject']}';") == '0'
+            page.goto(self.origin + '/workspace/invitations')
+            page.wait_for_load_state('networkidle')
+            page.locator('navyix-invitations #code').fill(codes['invitee'])
+            page.get_by_role('button', name='Verify and review →', exact=True).click()
+            expect(page.get_by_role('heading', name='Lab Org A')).to_be_visible()
+            page.wait_for_timeout(BACKOFF_MS)  # per-subject recipient-verification backoff (1 s, InvitationIdentity)
+            page.get_by_role('button', name='Accept invitation', exact=True).click()
+            expect(page.get_by_text('Invitation accepted', exact=True).first).to_be_visible()
+            self.shot(page, 'invitation-accepted')
+            page.goto(self.origin + '/workspace')
+            expect(page.locator('navyix-organization-picker button.choose', has_text='Lab Org A')).to_be_visible()
+            after = self.api(page, 'GET', 'api/me/organizations?limit=50')['data']['organizations']
+            assert [o['name'] for o in after] == ['Lab Org A'] and after[0]['role'] == 'VIEWER', after
+            projects = self.api(page, 'GET', f'api/orgs/{a}/projects?limit=50')
+            assert projects['status'] == 200 and projects['data']['projects'] == [], projects
+            return {'organizationsAfter': [o['name'] for o in after], 'projectsVisible': 0}
+        self.check('invite-accept', invite_accept, page)
+
+        def invite_replay():
+            page.wait_for_timeout(BACKOFF_MS)
+            again = self.api(page, 'POST', 'api/me/invitations/accept', {'code': codes['invitee']})
+            assert again['status'] == 404, again
+            other_ctx = self.context()
+            other = self.sign_in(other_ctx, 'revokedA')
+            stolen = self.api(other, 'POST', 'api/me/invitations/accept', {'code': codes['invitee']})
+            other_ctx.close()
+            assert stolen['status'] == 404, stolen
+            assert self.sql(f"SELECT count(*) FROM \"Membership\" WHERE \"orgId\"='{a}';") == '5'
+            return {'sameRecipientReplay': [again['status'], again['code']], 'otherAccount': [stolen['status'], stolen['code']]}
+        self.check('invite-replay', invite_replay, page)
+
+        def invite_revoked():
+            codes['revoked'] = self.create_invite(owner, 'revokedA')
+            email = self.cfg['users']['revokedA']['email']
+            owner.locator('navyix-invitations tr', has_text=email).get_by_role('button', name='Revoke').click()
+            owner.get_by_role('button', name='Revoke invitation', exact=True).click()
+            expect(owner.get_by_text('Invitation revoked.', exact=True).first).to_be_visible()
+            other_ctx = self.context()
+            other = self.sign_in(other_ctx, 'revokedA')
+            seen = self.preview(other, codes['revoked'])
+            other.wait_for_timeout(BACKOFF_MS)
+            taken = self.api(other, 'POST', 'api/me/invitations/accept', {'code': codes['revoked']})
+            other_ctx.close()
+            assert seen['status'] == 404 and taken['status'] == 404, (seen, taken)
+            return {'preview': seen['status'], 'accept': taken['status']}
+        self.check('invite-revoked', invite_revoked, owner)
+
+        def invite_expired():
+            codes['expired'] = self.create_invite(owner, 'expiredA')
+            email = self.cfg['users']['expiredA']['email']
+            # Simulated passage of time: shift both stored timestamps (keeps the 72-hour CHECK valid).
+            self.sql(f"UPDATE navyix_invitations.invitation SET created_at=created_at-interval '4 days', expires_at=expires_at-interval '4 days' WHERE email='{email}';")
+            other_ctx = self.context()
+            other = self.sign_in(other_ctx, 'expiredA')
+            seen = self.preview(other, codes['expired'])
+            other.wait_for_timeout(BACKOFF_MS)
+            taken = self.api(other, 'POST', 'api/me/invitations/accept', {'code': codes['expired']})
+            other_ctx.close()
+            assert seen['status'] == 404 and taken['status'] == 404, (seen, taken)
+            return {'preview': seen['status'], 'accept': taken['status']}
+        self.check('invite-expired', invite_expired, owner)
+
+        invitee_id = self.user_id('inviteeA')
+
+        def open_members():
+            owner.goto(self.origin + '/workspace/members')
+            owner.wait_for_load_state('networkidle')
+            owner.locator('navyix-members #org').select_option(a)
+            expect(owner.locator('navyix-members').get_by_text(self.cfg['users']['inviteeA']['email'], exact=True)).to_be_visible()
+
+        def member_action(action, label):
+            owner.locator(f'navyix-members [data-action="{action}"][data-user="{invitee_id}"]').click()
+            owner.get_by_role('button', name=label, exact=True).click()
+            # Wait for the refreshed row, not a toast (an earlier toast can still be visible).
+            after = {'suspend': 'reactivate', 'reactivate': 'suspend'}.get(action)
+            if after:
+                expect(owner.locator(f'navyix-members [data-action="{after}"][data-user="{invitee_id}"]')).to_be_visible()
+            else:
+                expect(owner.locator(f'navyix-members [data-user="{invitee_id}"]')).to_have_count(0)
+            want = {'suspend': 'suspended', 'reactivate': 'active', 'remove': 'removed'}[action]
+            assert self.sql(f"SELECT status FROM navyix_lifecycle.member_status WHERE org_id='{a}' AND user_id='{invitee_id}';") == want
+
+        def suspend():
+            open_members()
+            member_action('suspend', 'Suspend member')
+            self.shot(owner, 'member-suspended')
+            denied = self.api(page, 'GET', f'api/orgs/{a}/projects?limit=50')
+            directory = self.api(page, 'GET', 'api/me/organizations?limit=50')['data']['organizations']
+            assert denied['status'] == 404 and directory == [], (denied, directory)
+            member_action('reactivate', 'Reactivate member')
+            restored = self.api(page, 'GET', f'api/orgs/{a}/projects?limit=50')
+            assert restored['status'] == 200, restored
+            return {'whileSuspended': [denied['status'], denied['code']], 'afterReactivation': restored['status']}
+        self.check('member-suspend', suspend, owner)
+
+        def remove():
+            member_action('remove', 'Remove member')
+            self.shot(owner, 'member-removed')
+            denied = self.api(page, 'GET', f'api/orgs/{a}/projects?limit=50')
+            assert denied['status'] == 404, denied
+            trace = json.loads(self.sql(f"""SELECT json_build_object(
+              'status',(SELECT status FROM navyix_lifecycle.member_status WHERE org_id='{a}' AND user_id='{invitee_id}'),
+              'membershipActive',(SELECT active FROM "Membership" WHERE "orgId"='{a}' AND "userId"='{invitee_id}'),
+              'activeProjectAccess',(SELECT count(*) FROM "ProjectMembership" WHERE "orgId"='{a}' AND "userId"='{invitee_id}' AND active),
+              'audit',(SELECT json_agg(action ORDER BY "createdAt") FROM "AuditEvent" WHERE "orgId"='{a}' AND "entityId"='{invitee_id}'));"""))
+            assert trace['status'] == 'removed' and trace['membershipActive'] is False and trace['activeProjectAccess'] == 0, trace
+            assert trace['audit'] == ['organization.member.suspend', 'organization.member.reactivate', 'organization.member.remove'], trace
+            self.out['traces']['memberLifecycle'] = trace
+            return trace
+        self.check('member-remove', remove, owner)
+        ctx.close()
+
+        def last_owner():
+            me = self.user_id('ownerA')
+            listing = self.api(owner, 'GET', f'api/orgs/{a}/lifecycle/members?limit=50')['data']['members']
+            row = next(m for m in listing if m['userId'] == me)
+            assert row['changeable'] is False and row['self'] is True, row
+            assert owner.locator(f'navyix-members [data-user="{me}"]').count() == 0
+            attempts = {act: self.api(owner, 'POST', f'api/orgs/{a}/lifecycle/members/{me}/{act}', {'expectedRevision': row['revision']}) for act in ('suspend', 'remove')}
+            for r in attempts.values():
+                assert r['status'] == 409 and r['code'] == 'LAST_OWNER', r
+            assert self.sql(f"SELECT active FROM \"Membership\" WHERE \"orgId\"='{a}' AND \"userId\"='{me}';") == 't'
+            return {k: [v['status'], v['code']] for k, v in attempts.items()}
+        self.check('last-owner', last_owner, owner)
+
+        def foreign():
+            fctx = self.context()
+            fpage = self.sign_in(fctx, 'ownerB')
+            viewer = self.user_id('viewerA')
+            tries = {
+                'members': self.api(fpage, 'GET', f'api/orgs/{a}/lifecycle/members?limit=50'),
+                'usage': self.api(fpage, 'GET', f'api/orgs/{a}/lifecycle/usage'),
+                'export': self.api(fpage, 'POST', f'api/orgs/{a}/lifecycle/export', {}),
+                'suspend': self.api(fpage, 'POST', f'api/orgs/{a}/lifecycle/members/{viewer}/suspend', {'expectedRevision': 0}),
+                'deletion': self.api(fpage, 'POST', f'api/orgs/{a}/lifecycle/deletion-requests', {'reason': 'foreign', 'confirmSlug': 'x'}),
+            }
+            fctx.close()
+            for k, v in tries.items():
+                assert v['status'] in (400, 404), (k, v)
+                assert 'Lab Org A' not in json.dumps(v['data']), (k, 'leak')
+            assert all(tries[k]['status'] == 404 for k in ('members', 'usage', 'export', 'suspend')), tries
+            assert self.sql(f"SELECT count(*) FROM navyix_lifecycle.deletion_request WHERE org_id='{a}';") == '0'
+            assert self.sql(f"SELECT active FROM \"Membership\" WHERE \"orgId\"='{a}' AND \"userId\"='{viewer}';") == 't'
+            return {k: [v['status'], v['code']] for k, v in tries.items()}
+        self.check('lifecycle-foreign-denied', foreign)
+
+        def usage():
+            owner.reload()
+            owner.wait_for_load_state('networkidle')
+            owner.locator('navyix-members #org').select_option(a)
+            card = owner.locator('navyix-members .usage')
+            expect(card).to_be_visible()
+            projects = self.sql(f"SELECT count(*) FROM \"Project\" WHERE \"orgId\"='{a}';")
+            active = self.sql(f"SELECT count(*) FROM \"Membership\" m JOIN \"User\" u ON u.id=m.\"userId\" WHERE m.\"orgId\"='{a}' AND m.active AND u.active;")
+            shown_projects = card.locator('.usage-item', has_text='Projects').locator('strong').inner_text()
+            shown_active = card.locator('.usage-item', has_text='Active members').locator('strong').inner_text()
+            assert (shown_projects, shown_active) == (projects, active), (shown_projects, projects, shown_active, active)
+            self.shot(owner, 'usage')
+            return {'projects': projects, 'activeMembers': active}
+        self.check('usage-screen', usage, owner)
+
+        def export():
+            with owner.expect_download() as info:
+                owner.get_by_role('button', name='Export organization data', exact=True).click()
+            target = self.artifacts / 'organization-export.json'
+            info.value.save_as(str(target))
+            doc = json.loads(target.read_text(encoding='utf-8'))
+            text = json.dumps(doc)
+            assert doc['format'] == 'navyix-organization-export/1' and doc['organization']['id'] == a, doc.get('organization')
+            assert any(p['name'] == self.name for p in doc['projects'])
+            assert self.cfg['orgB'] not in text and 'Lab Org B' not in text and 'tokenHash' not in text and 'token_hash' not in text
+            for code in codes.values():
+                assert code not in text
+            audited = self.sql(f"SELECT count(*) FROM \"AuditEvent\" WHERE \"orgId\"='{a}' AND action='organization.export';")
+            assert audited == '1', audited
+            self.out['downloads'].append(target.name)
+            return {'bytes': target.stat().st_size, 'projects': len(doc['projects']), 'members': len(doc['members']), 'auditEvents': audited}
+        self.check('export-download', export, owner)
 
     def boundary_checks(self):
         page = self.owner
