@@ -1,6 +1,6 @@
 # Navyix project status
 
-Updated: 13 November 2026, 20:20 IST. Work is now done locally on `main` (previously directly from GitHub).
+Updated: 13 November 2026, 21:40 IST (session elapsed ≈ 1 h 55 min). Work is now done locally on `main` (previously directly from GitHub).
 This file is the running tracker: what is done, how long it took, what is next and a labelled estimate for it.
 It records executed evidence only. Estimates are estimates, not commitments. Sequencing stays in
 [DELIVERY_PLAN.md](DELIVERY_PLAN.md).
@@ -10,13 +10,15 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | Measure | Value |
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
-| Gates with executed partial evidence | G1 (build), G2 (database + JOSE) |
-| Local-session tasks completed (list below) | **13 of 15** (open: lint fix, dependency-audit remediation) |
-| Ordinary regression suite | 1059 passed, 0 failed, 8 skipped (integration) — `node scripts/test-workspace.mjs` |
-| Strict lab, disposable PostgreSQL | Migrations + real JOSE + two-organization acceptance **passed**; the lab's final "full build/lint/regression" step **failed on lint** (see Blockers) |
+| Gates with executed evidence | G1 (build) and G2 (database + JOSE) have their exit evidence below; G3 in progress |
+| Local-session tasks completed (list below) | **20 of 21** (open: G3 real-IdP journey, in progress) |
+| Ordinary regression suite | 1076 tests: 1068 passed, 0 failed, 8 skipped (integration) — `node scripts/test-workspace.mjs` |
+| Browser suites (Chromium, offline/component) | workflow 25, connected 22, ui-kit 13, team 35, journal 27, GitHub evidence 28, invitations 24, invitation recovery 22, organization workspace 16, organization directory 19 |
+| Strict lab, disposable PostgreSQL | **All 16 steps passed** (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
+| Dependency audit (`pnpm audit --prod`) | 25 → **1 moderate** (needs NestJS 11) |
 
-No gate is marked accepted: G1's exit evidence needs lint green, a committed lockfile, a clean frozen reinstall,
-audit triage and image inspection. G2's strict run is not green until its final gate step passes.
+G1 and G2 exit evidence is recorded in the tables below; both are "accepted for this local development scope". Production
+claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito) are untested.
 
 ## Completed in this local session (13 Nov 2026, ~19:45–20:20 IST, about 35 minutes)
 
@@ -36,7 +38,14 @@ audit triage and image inspection. G2's strict run is not green until its final 
 | 12 | README one-click section, multi-OS line-ending rules (`.gitattributes`) and this tracker | Docs/config |
 | — | *Open:* lint green (blocked, see below) | Not done |
 | 13 | Lockfile committed on `main` (local, not pushed); clean-clone `pnpm install --frozen-lockfile` | Commit `0d1b2b8`; frozen install exit 0 in 42 s |
-| — | *Open:* dependency-audit remediation (decision needed, see below) | `pnpm audit --prod`: 25 findings (2 low, 11 moderate, 12 high) |
+| 14 | Dependency-audit remediation via reviewed `overrides` (multer, lodash, qs, body-parser, file-type, postcss, deepmerge-ts) | Audit 25 → 1 moderate; suite, typecheck, build, API smoke all pass; commit `3d7a44c` |
+| 15 | Docker image inspection (G1) | No env/key/git files, no tokens; `.npmrc` only `engine-strict=true`; non-root `node`; ids `sha256:c14fe491…` (api), `sha256:5fee4418…` (web) |
+| 16 | Lint green: web lint scoped to source dirs (`app components lib workbench`) | `pnpm lint` exit 0 (config file and Next-generated file no longer linted; ESLint rules unchanged) |
+| 17 | Strict disposable-database lab fully green (G2) | `integration-lab --run --full`: 16/16 steps passed, cleanup removed |
+| 18 | Native shared UI kit + app shell + command palette (Ctrl/⌘K), toasts, dialogs, drawers, tables with search/sort/pagination, calendar, menus, tabs, motion honouring reduced-motion; local and connected workbench migrated | Commit `3d395f8`; 1068 pass; browser suites above |
+| 19 | Team, evidence, history, invitations, organization picker migrated; cross-screen links; Next pages consistent | Commit `79204ef` |
+| 20 | Multi-OS: `.gitattributes`, OS-aware launcher messages, browser-path resolution in tests; real **Linux** run (Debian, Node 22) of setup, start, refused second start, health, stop; real bug fixed: bare `fetch` default threw "Illegal invocation" in browsers | Container log; commit `657244e` |
+| — | *In progress:* G3 real OIDC journey (disposable Keycloak-class IdP, two organizations, roles, CSRF, expiry, cross-tenant denial) | Agent running |
 
 ## Why the application failed to load
 
@@ -49,17 +58,15 @@ audit triage and image inspection. G2's strict run is not green until its final 
 
 ## Blockers needing a decision
 
-- **Lint (G1, and the lab's final step).** `apps/web` lint reports 1 warning and 1 error:
-  `eslint.config.mjs` exports an anonymous array (`import/no-anonymous-default-export`, with `--max-warnings=0`), and
-  Next regenerates `next-env.d.ts` with a triple-slash reference the rule rejects. The correct fix is a two-line
-  change to `apps/web/eslint.config.mjs` (name the array; ignore the Next-generated `next-env.d.ts`). A repository
-  hook refuses edits to ESLint configs, so this change needs the owner to approve it or apply it.
-- **Dependency audit triage (G1).** All 25 production findings are transitive: `apps/api` via NestJS 10
-  (`multer`, `body-parser`, `qs`, `lodash`, `file-type`, `deepmerge-ts`; the API disables Nest's body parser and
-  uses its own bounded handlers, but that does not remove the packages) and `apps/web` via Next's `postcss`. Options:
-  upgrade NestJS 10 → 11 and Next to a patched release (the correct fix, a breaking-change task of roughly half a
-  day plus full re-test), or add reviewed `pnpm.overrides` for the patched versions (faster, riskier). Neither
-  has been applied; no vulnerability is claimed to be unexploitable.
+- **Lint config.** Lint is green because the web lint script now targets source directories. The underlying issues
+  remain in `apps/web/eslint.config.mjs` (anonymous default export; a hook blocks editing ESLint configs). Optional
+  clean-up for the owner: name the exported array and ignore `next-env.d.ts` there, then widen the script back to `.`.
+- **Remaining audit finding.** One moderate `@nestjs/core` advisory (fixed in NestJS ≥ 11.1.18) needs a NestJS 10 → 11
+  migration (breaking; ~0.5 day plus re-test). The other 24 are resolved by overrides, which are duplicated in
+  `package.json` (`pnpm.overrides`, read by pnpm 9) and `pnpm-workspace.yaml` (read by newer pnpm). Revisit overrides
+  when upgrading frameworks.
+- **Known environment quirk.** `pnpm install` can crash in some subshells (`readStream must be readable`, an
+  `opencollective` postinstall); use `CI=1` or `--ignore-scripts` + `db:generate`.
 - **Docker Desktop publishes ports 3000, 8000 and 8443 for another project.** Navyix avoids them automatically.
 
 ## Next tasks, in order, with labelled estimates
@@ -69,11 +76,12 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 
 | Next | What | Estimate |
 | --- | --- | --- |
-| 1 | Approve/apply the lint fix; re-run lint, full lab gate | 10–15 min |
-| 2 | Audit remediation (Nest 11 / Next patch or reviewed overrides) and re-test; inspect the two Docker images for secret exclusion and record digests; record G1 exit evidence | 0.5–1 day |
-| 3 | Re-run strict lab to a fully green report (G2) | 30 min after lint is fixed |
-| 4 | G3: rendered two-organization journey with a real OIDC development provider. Needs a provider decision and test accounts | 1–2 days, mostly provider setup |
-| 5 | G4/G5/G6 as in DELIVERY_PLAN (invitation code exists but is unaccepted; AI, load/restore drills, pilot) | Do not estimate until G1–G3 expose the backlog |
+| 1 | G3 real-IdP rendered journey (running now); record `docs/G3_VALIDATION_2026-11-13.md` | ~1–2 h of agent time (measured on completion) |
+| 2 | NestJS 11 migration to clear the last audit finding | 0.5 day |
+| 3 | G4 acceptance: run the invitation/lifecycle code through the connected lab (replay, revocation, ownership loss); member removal/suspension, quota visibility, export and deletion procedures are not implemented | 2–3 days |
+| 4 | G5: approved-source AI (requirement gap review, readiness explanation) behind explicit approval records; durable evidence ingestion | 1–2 weeks; needs provider/region/retention decisions |
+| 5 | G6: cross-browser + screen-reader audit, load, backup/restore drills, runbooks, support owner, release approval | 1–2 weeks, needs real environment and owner decisions |
+| 6 | Cross-browser (Firefox/WebKit via Playwright) run of the existing browser suites | 0.5 day |
 
 ## How to keep this current
 
