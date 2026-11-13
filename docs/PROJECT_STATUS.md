@@ -10,9 +10,10 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | Measure | Value |
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
-| Gates with executed evidence | G1 (build) and G2 (database + JOSE) have their exit evidence below; G3 in progress |
-| Local-session tasks completed (list below) | **20 of 21** (open: G3 real-IdP journey, in progress) |
-| Ordinary regression suite | 1076 tests: 1068 passed, 0 failed, 8 skipped (integration) — `node scripts/test-workspace.mjs` |
+| Gates with executed evidence | G1 (build), G2 (database + JOSE) and G3 (connected journey) have their exit evidence below, scoped to local development; none is a production acceptance |
+| Local-session tasks completed (list below) | **22 of 22** |
+| Ordinary regression suite | 1088 tests: 1080 passed, 0 failed, 8 skipped (integration) — `node scripts/test-workspace.mjs` |
+| G3 connected lab (real Keycloak, two orgs, roles) | 25/25 checks passed (independently reproduced) |
 | Browser suites (Chromium, offline/component) | workflow 25, connected 22, ui-kit 13, team 35, journal 27, GitHub evidence 28, invitations 24, invitation recovery 22, organization workspace 16, organization directory 19 |
 | Strict lab, disposable PostgreSQL | **All 16 steps passed** (schema, migrations, real JOSE + two-organization PostgreSQL acceptance, full build/typecheck/lint/regression); container removed |
 | Dependency audit (`pnpm audit --prod`) | 25 → **1 moderate** (needs NestJS 11) |
@@ -45,7 +46,8 @@ claims still need G3–G6. G6 (pilot) and real-provider behaviour (e.g. Cognito)
 | 18 | Native shared UI kit + app shell + command palette (Ctrl/⌘K), toasts, dialogs, drawers, tables with search/sort/pagination, calendar, menus, tabs, motion honouring reduced-motion; local and connected workbench migrated | Commit `3d395f8`; 1068 pass; browser suites above |
 | 19 | Team, evidence, history, invitations, organization picker migrated; cross-screen links; Next pages consistent | Commit `79204ef` |
 | 20 | Multi-OS: `.gitattributes`, OS-aware launcher messages, browser-path resolution in tests; real **Linux** run (Debian, Node 22) of setup, start, refused second start, health, stop; real bug fixed: bare `fetch` default threw "Illegal invocation" in browsers | Container log; commit `657244e` |
-| — | *In progress:* G3 real OIDC journey (disposable Keycloak-class IdP, two organizations, roles, CSRF, expiry, cross-tenant denial) | Agent running |
+| 21 | G3 connected journey against a real OIDC provider: `node scripts/connected-lab.mjs --run` (disposable Keycloak 26.4.7 over TLS, disposable PostgreSQL with separate roles, two organizations, owner/contributor/reviewer/viewer, rendered Next production server) | **25/25 checks passed, 0 failed, 0 not run**; reproduced independently by the lead (run `lead-verify`); containers removed; no secrets in report. See [G3_VALIDATION_2026-11-13.md](G3_VALIDATION_2026-11-13.md) |
+| 22 | Real product bug fixed: under `next start` every browser-boundary request was rejected with HOST_DENIED (exact-origin check saw Next's internal URL); now evaluated at the configured public origin (`publicOriginRequest`) | Regression test added; commit `52bfaa4`. Trade-off for security review: the handler no longer sees the request's own host (Host/X-Forwarded headers were never trusted; Origin + CSRF checks unchanged) |
 
 ## Why the application failed to load
 
@@ -76,7 +78,7 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 
 | Next | What | Estimate |
 | --- | --- | --- |
-| 1 | G3 real-IdP rendered journey (running now); record `docs/G3_VALIDATION_2026-11-13.md` | ~1–2 h of agent time (measured on completion) |
+| 1 | Security review of `publicOriginRequest` and the lab's SQL membership seeding; extend the connected lab to invitation acceptance, GitHub evidence and Cognito-profile tokens | 0.5–1 day (G3 itself took ≈ 40 min of agent time) |
 | 2 | NestJS 11 migration to clear the last audit finding | 0.5 day |
 | 3 | G4 acceptance: run the invitation/lifecycle code through the connected lab (replay, revocation, ownership loss); member removal/suspension, quota visibility, export and deletion procedures are not implemented | 2–3 days |
 | 4 | G5: approved-source AI (requirement gap review, readiness explanation) behind explicit approval records; durable evidence ingestion | 1–2 weeks; needs provider/region/retention decisions |
