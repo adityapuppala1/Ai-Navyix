@@ -106,16 +106,17 @@ function ensurePnpm() {
   const tries = [
     ['pnpm', null],
     ['pnpm', `corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate`],
-    ['pnpm', `npm install -g pnpm@${PNPM_VERSION}`],
+    // No global install: npx runs the pinned version without changing the machine's own pnpm.
     [`npx --yes pnpm@${PNPM_VERSION}`, null]
   ];
   for (const [cmd, fix] of tries) {
     if (fix) { warn(`pnpm not usable; trying: ${fix}`); run(fix, { quiet: true }); }
     const v = run(`${cmd} --version`, { quiet: true });
-    const last = v.out.split(/\r?\n/).pop();
-    if (v.code === 0 && /^\d+\./.test(last)) { PNPM = cmd; ok(`pnpm ${last}${cmd !== 'pnpm' ? ` (via ${cmd})` : ''}`); return true; }
+    // pnpm may print warnings around the version; accept any line that is a bare version.
+    const version = v.out.split(/\r?\n/).map(l => l.trim()).find(l => /^\d+\.\d+\.\d+/.test(l));
+    if (v.code === 0 && version) { PNPM = cmd; ok(`pnpm ${version}${cmd !== 'pnpm' ? ` (via ${cmd})` : ''}`); return true; }
   }
-  fail(`Could not provision pnpm automatically. Run: npm install -g pnpm@${PNPM_VERSION}`);
+  fail(`Could not provision pnpm automatically. Install pnpm ${PNPM_VERSION} (https://pnpm.io/installation) and rerun.`);
   return false;
 }
 

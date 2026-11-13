@@ -18,7 +18,7 @@ checked and installed for you.
 
 (`pnpm app:setup`, `app:start`, `app:stop` and `app:status` are equivalent shortcuts.)
 
-- **Setup** checks Node, provisions pnpm (corepack, then `npm i -g`, then `npx`), checks registry reachability,
+- **Setup** checks Node, provisions pnpm (corepack, then `npx`; it never installs anything globally), checks registry reachability,
   creates `.env` from `.env.example` (local development values only), installs dependencies, generates the Prisma
   client and syncs the workbench assets. A failed install is retried automatically: frozen/normal install, then
   lockfile refresh, then `pnpm store prune`, then a clean `node_modules` force install.
