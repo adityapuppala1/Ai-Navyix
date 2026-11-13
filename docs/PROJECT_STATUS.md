@@ -11,7 +11,7 @@ It records executed evidence only. Estimates are estimates, not commitments. Seq
 | --- | --- |
 | Delivery gates fully accepted (G1–G6) | **0 of 6** |
 | Gates with executed partial evidence | G1 (build), G2 (database + JOSE) |
-| Local-session tasks completed (list below) | **12 of 14** |
+| Local-session tasks completed (list below) | **13 of 15** (open: lint fix, dependency-audit remediation) |
 | Ordinary regression suite | 1059 passed, 0 failed, 8 skipped (integration) — `node scripts/test-workspace.mjs` |
 | Strict lab, disposable PostgreSQL | Migrations + real JOSE + two-organization acceptance **passed**; the lab's final "full build/lint/regression" step **failed on lint** (see Blockers) |
 
@@ -35,7 +35,8 @@ audit triage and image inspection. G2's strict run is not green until its final 
 | 11 | Disposable-database lab: schema valid, client generated, migrations applied, real JOSE + two-organization PostgreSQL acceptance | Step exit 0; container and volumes removed |
 | 12 | README one-click section, multi-OS line-ending rules (`.gitattributes`) and this tracker | Docs/config |
 | — | *Open:* lint green (blocked, see below) | Not done |
-| — | *Open:* commit lockfile and verify clean frozen reinstall | Not done |
+| 13 | Lockfile committed on `main` (local, not pushed); clean-clone `pnpm install --frozen-lockfile` | Commit `0d1b2b8`; frozen install exit 0 in 42 s |
+| — | *Open:* dependency-audit remediation (decision needed, see below) | `pnpm audit --prod`: 25 findings (2 low, 11 moderate, 12 high) |
 
 ## Why the application failed to load
 
@@ -53,6 +54,12 @@ audit triage and image inspection. G2's strict run is not green until its final 
   Next regenerates `next-env.d.ts` with a triple-slash reference the rule rejects. The correct fix is a two-line
   change to `apps/web/eslint.config.mjs` (name the array; ignore the Next-generated `next-env.d.ts`). A repository
   hook refuses edits to ESLint configs, so this change needs the owner to approve it or apply it.
+- **Dependency audit triage (G1).** All 25 production findings are transitive: `apps/api` via NestJS 10
+  (`multer`, `body-parser`, `qs`, `lodash`, `file-type`, `deepmerge-ts`; the API disables Nest's body parser and
+  uses its own bounded handlers, but that does not remove the packages) and `apps/web` via Next's `postcss`. Options:
+  upgrade NestJS 10 → 11 and Next to a patched release (the correct fix, a breaking-change task of roughly half a
+  day plus full re-test), or add reviewed `pnpm.overrides` for the patched versions (faster, riskier). Neither
+  has been applied; no vulnerability is claimed to be unexploitable.
 - **Docker Desktop publishes ports 3000, 8000 and 8443 for another project.** Navyix avoids them automatically.
 
 ## Next tasks, in order, with labelled estimates
@@ -63,7 +70,7 @@ approvals. Earlier increments landed at roughly 1–2 hours each (see `git log`)
 | Next | What | Estimate |
 | --- | --- | --- |
 | 1 | Approve/apply the lint fix; re-run lint, full lab gate | 10–15 min |
-| 2 | Commit lockfile + changes on `main` (no push without approval); clean-directory frozen reinstall; `pnpm audit` triage; inspect Docker images for secret exclusion; record G1 exit evidence | 1–2 h |
+| 2 | Audit remediation (Nest 11 / Next patch or reviewed overrides) and re-test; inspect the two Docker images for secret exclusion and record digests; record G1 exit evidence | 0.5–1 day |
 | 3 | Re-run strict lab to a fully green report (G2) | 30 min after lint is fixed |
 | 4 | G3: rendered two-organization journey with a real OIDC development provider. Needs a provider decision and test accounts | 1–2 days, mostly provider setup |
 | 5 | G4/G5/G6 as in DELIVERY_PLAN (invitation code exists but is unaccepted; AI, load/restore drills, pilot) | Do not estimate until G1–G3 expose the backlog |
