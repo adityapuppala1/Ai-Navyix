@@ -10,11 +10,23 @@ const freeze = value => {
   return value;
 };
 export class BrowserWorkspace {
-  constructor({ fetcher = (...args) => fetch(...args), uuid = () => crypto.randomUUID(), onSessionLost = () => {} } = {}) {
+  /**
+   * writeRetry (optional): { classify(error) -> 'transient'|'stale'|'other', delay(attempt) -> ms, maxRetries, onRetry({attempt,maxRetries,delayMs}) }.
+   * The rule itself lives in packages/workflow/src (classifyWriteFailure/writeRetryDelay); without it no automatic retry happens.
+   */
+  constructor({ fetcher = (...args) => fetch(...args), uuid = () => crypto.randomUUID(), onSessionLost = () => {}, writeRetry = null,
+    sleep = (ms, signal) => new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, ms);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+    }) } = {}) {
     this.fetcher = fetcher; this.uuid = uuid; this.onSessionLost = onSessionLost; this.generation = 0;
+    this.writeRetry = writeRetry; this.sleep = sleep; this.retryAbort = null;
     this.clear();
   }
-  clear() { this.authenticated = false; this.csrf = null; this.expiresAt = null; this.orgId = null; this.projects = []; this.project = null; this.buildId = null; this.readiness = {}; this.pending = null; this.writeFlight = null; }
+  clear() { this.cancelRetry(); this.authenticated = false; this.csrf = null; this.expiresAt = null; this.orgId = null; this.projects = []; this.project = null; this.buildId = null; this.readiness = {}; this.pending = null; this.writeFlight = null; }
+  /** Stops waiting for an automatic retry. The pending save is kept; "Retry same save" sends it again with its original key. */
+  cancelRetry() { const abort = this.retryAbort; this.retryAbort = null; abort?.abort(error('RETRY_CANCELLED', 'Automatic retry stopped. Your save was not confirmed; retry the same save when ready.')); }
+  get retrying() { return Boolean(this.retryAbort); }
   assertCurrent(version) { if (version !== this.generation) throw error('STALE_CONTEXT', 'Workspace context changed.'); }
   async request(path, { body, key, method = 'GET', timeoutMs = 20000 } = {}) {
     const generation = this.generation;
@@ -130,6 +142,26 @@ export class BrowserWorkspace {
     return flight.promise;
   }
   async sendPending(pending) {
+    const policy = this.writeRetry;
+    for (let attempt = 1; ; attempt++) {
+      try { return await this.sendOnce(pending); }
+      catch (e) {
+        const kind = policy && e instanceof WorkspaceError ? policy.classify(e) : 'other';
+        if (kind !== 'transient' || this.pending !== pending) throw e;
+        // Transient serialization conflict: nothing was written. Same body, same idempotency key, bounded jittered backoff.
+        if (attempt > policy.maxRetries) throw new WorkspaceError(409, 'CONFLICT_RETRY_EXHAUSTED',
+          `The server was busy with other changes and did not apply your save after ${policy.maxRetries} automatic retries. Nothing was lost: retry the same save.`);
+        const delayMs = policy.delay(attempt), abort = new AbortController();
+        this.retryAbort = abort;
+        try { policy.onRetry?.({ attempt, maxRetries: policy.maxRetries, delayMs }); await this.sleep(delayMs, abort.signal); }
+        catch (stop) { if (this.retryAbort === abort) this.retryAbort = null; this.assertCurrent(pending.generation); throw stop instanceof WorkspaceError ? stop : error('RETRY_CANCELLED', 'Automatic retry stopped.'); }
+        if (this.retryAbort === abort) this.retryAbort = null;
+        this.assertCurrent(pending.generation);
+        if (this.pending !== pending) throw error('STALE_CONTEXT', 'Workspace context changed.');
+      }
+    }
+  }
+  async sendOnce(pending) {
     try {
       const ack = await this.request(pending.path, { method: 'POST', body: pending.body, key: pending.key });
       this.assertCurrent(pending.generation);
@@ -141,7 +173,9 @@ export class BrowserWorkspace {
       this.pending = null;
       return { projectId: ack.projectId, revision: ack.revision, requestId: ack.requestId };
     } catch (e) {
-      if (this.pending === pending && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) this.pending = null;
+      // A transient conflict (under a retry policy) keeps the pending save: it was not applied and may be resent as-is.
+      const transient = this.writeRetry && e instanceof WorkspaceError && this.writeRetry.classify(e) === 'transient';
+      if (this.pending === pending && !transient && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) this.pending = null;
       throw e;
     }
   }

@@ -19,7 +19,7 @@ const organizations = new Map([[ORG_A, new Map()], [ORG_B, new Map()]]);
 const receipts = new Map(), revoked = new Set(), readOnly = new Set();
 const controlKey = randomBytes(24).toString('hex');
 const token = randomBytes(24).toString('hex');
-let dropAfterCommit = false, clockOffset = 0, handle, origin;
+let dropAfterCommit = false, conflictsLeft = 0, staleNext = false, clockOffset = 0, handle, origin;
 const calls = [];
 const assets = new Map([
   ['app.mjs', 'apps/web/workbench/app.mjs'], ['connected.mjs', 'apps/web/workbench/connected.mjs'],
@@ -47,15 +47,20 @@ async function backend(url, init) {
     return json(p);
   }
   if (readOnly.has(orgId)) return fail(403, 'This test membership is read-only.', 'FORBIDDEN');
+  // Synthetic write conflicts: CONFLICT = the server's rolled-back serialization failure (nothing stored);
+  // stale = another user's change is committed first, so the expected revision no longer matches.
+  if (conflictsLeft > 0) { conflictsLeft--; return fail(409, 'Concurrent change. Reload, or retry the same request with its original idempotency key.', 'CONFLICT'); }
+  if (staleNext && p) { staleNext = false; projects.set(p.id, applyCommand(p, { type: 'requirement.add', input: { title: 'Changed by another user', acceptance: 'Concurrent synthetic edit' } }, now())); }
   const key = `${orgId}:${init.headers['idempotency-key']}`, body = JSON.parse(init.body);
   if (receipts.has(key)) return json(receipts.get(key));
+  const current = projects.get(projectId);
   let next;
   try {
     if (!projectId) next = createProject(body, now());
     else {
-      if (!p) return fail(404, 'Unknown project.');
-      if (body.expectedRevision !== p.revision) return fail(409, 'Reload the current project.', 'REVISION_CONFLICT');
-      next = applyCommand(p, { type: body.type, input: body.input }, now());
+      if (!current) return fail(404, 'Unknown project.');
+      if (body.expectedRevision !== current.revision) return fail(409, 'Project changed. Reload before editing.', 'REVISION_CONFLICT');
+      next = applyCommand(current, { type: body.type, input: body.input }, now());
     }
   } catch (error) { return fail(400, error.message, 'INVALID_INPUT'); }
   projects.set(next.id, next);
@@ -71,6 +76,8 @@ async function dispatch(request) {
     if (request.headers.get('x-test-control') !== controlKey || request.method !== 'POST') return fail(403, 'Test control only.');
     const input = await request.json();
     if (input.action === 'drop-next') dropAfterCommit = true;
+    else if (input.action === 'conflict-next') conflictsLeft = Number(input.value) || 0;
+    else if (input.action === 'stale-next') staleNext = true;
     else if (input.action === 'revoke') revoked.add(input.orgId);
     else if (input.action === 'restore') revoked.delete(input.orgId);
     else if (input.action === 'read-only') input.value ? readOnly.add(input.orgId) : readOnly.delete(input.orgId);

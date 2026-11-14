@@ -248,3 +248,27 @@ export function reportTemplate(project, buildId, now = Date.now()) {
     environment: build.environment, executedAt: new Date(now).toISOString(), sourceUrl: '',
     results: project.testCases.map(t => ({ testCaseId: t.id, testCaseRevision: t.revision, status: 'skipped', note: 'Replace with the observed execution result. Navyix does not run tests in this preview.' })) };
 }
+
+/**
+ * Write-conflict retry rule shared by the connected workbench client (docs/CONFLICT_RETRY.md).
+ * The server reports two different 409s for workflow writes (packages/server/src/service.mjs):
+ * - CONFLICT: the Serializable transaction was aborted (40001/40P01/unique race) and rolled back. Nothing was written,
+ *   so sending the SAME body with the SAME idempotency key again is safe: the server re-checks access, replays a stored
+ *   receipt if one exists, and re-checks expectedRevision.
+ * - REVISION_CONFLICT: another change was committed first. Retrying would never succeed and must not overwrite it;
+ *   the person has to see it and reload. IDEMPOTENCY_CONFLICT and everything else are never retried automatically.
+ */
+export const WRITE_RETRY = Object.freeze({ maxRetries: 4, baseDelayMs: 100, maxDelayMs: 1600 });
+export function classifyWriteFailure(failure) {
+  if (failure?.status !== 409) return 'other';
+  if (failure.code === 'CONFLICT') return 'transient';
+  if (failure.code === 'REVISION_CONFLICT') return 'stale';
+  return 'other';
+}
+/** Delay before automatic retry `attempt` (1-based): exponential with "equal jitter", bounded by maxDelayMs. */
+export function writeRetryDelay(attempt, random = Math.random, policy = WRITE_RETRY) {
+  if (!Number.isSafeInteger(attempt) || attempt < 1 || attempt > policy.maxRetries) throw new RangeError('Invalid retry attempt.');
+  const ceiling = Math.min(policy.maxDelayMs, policy.baseDelayMs * 2 ** (attempt - 1));
+  const r = Math.min(Math.max(Number(random()) || 0, 0), 1);
+  return Math.round(ceiling / 2 + r * ceiling / 2);
+}

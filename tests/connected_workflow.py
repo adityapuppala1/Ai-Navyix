@@ -224,6 +224,61 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             expect(page.locator('#alerts')).to_contain_text("confirmed")
             checks.append("pending modal can close and retry safely from the workspace")
 
+            # Write conflicts (docs/CONFLICT_RETRY.md). The fixture returns the server's 409 codes.
+            def add_requirement(title):
+                page.get_by_role("button", name="+ Add requirement", exact=True).first.click()
+                dialog = page.locator("dialog[open]")
+                dialog.locator('[name="title"]').fill(title)
+                dialog.locator('[name="acceptance"]').fill("Synthetic conflict scenario")
+                dialog.get_by_role("button", name="Save record", exact=True).click()
+                return dialog
+            def posts_for(title_key):
+                calls = [c for c in control()["calls"] if c["method"] == "POST"]
+                return [c for c in calls if c["key"] == title_key]
+            def stored(title):
+                return sum(r["title"] == title for r in control()["organizations"][ORG_A][0]["requirements"])
+
+            # 1. Transient serialization conflict twice, then success: one success, one request key, one record.
+            before = len([c for c in control()["calls"] if c["method"] == "POST"])
+            control("conflict-next", value=2)
+            dialog = add_requirement("Transient conflict requirement")
+            expect(dialog).not_to_be_visible()
+            expect(page.locator('#alerts')).to_contain_text("Saved to your organization")
+            new_posts = [c for c in control()["calls"] if c["method"] == "POST"][before:]
+            assert len(new_posts) == 3 and len({c["key"] for c in new_posts}) == 1, new_posts
+            assert stored("Transient conflict requirement") == 1
+            checks.append("transient 409 CONFLICT is retried automatically with the same request key; the user sees one success and one record")
+
+            # 2. Retries exhausted (1 + 4 automatic retries): a retryable error, nothing lost, same-key manual retry succeeds.
+            before = len([c for c in control()["calls"] if c["method"] == "POST"])
+            control("conflict-next", value=5)
+            dialog = add_requirement("Exhausted conflict requirement")
+            expect(dialog.locator('.form-error')).to_contain_text("Nothing was lost")
+            expect(dialog.locator('[data-action="retry-save"]')).to_be_visible()
+            new_posts = [c for c in control()["calls"] if c["method"] == "POST"][before:]
+            assert len(new_posts) == 5 and len({c["key"] for c in new_posts}) == 1, new_posts
+            assert stored("Exhausted conflict requirement") == 0
+            a11y.scan_once(page, 'connected: write conflict retries exhausted', 'connected_workflow')
+            dialog.locator('[data-action="retry-save"]').click()
+            expect(dialog).not_to_be_visible()
+            assert stored("Exhausted conflict requirement") == 1
+            assert len(posts_for(new_posts[0]["key"])) == 6
+            checks.append("exhausted conflict retries keep the original save; the user sees a retryable error and one same-key retry stores exactly one record")
+
+            # 3. Stale revision: another user's change was committed first. No automatic retry; the user is told.
+            before = len([c for c in control()["calls"] if c["method"] == "POST"])
+            control("stale-next")
+            dialog = add_requirement("Stale revision requirement")
+            expect(dialog.locator('.form-error')).to_contain_text("Someone else changed this project")
+            expect(dialog.locator('[data-action="retry-save"]')).to_have_count(0)
+            new_posts = [c for c in control()["calls"] if c["method"] == "POST"][before:]
+            assert len(new_posts) == 1, new_posts
+            assert stored("Stale revision requirement") == 0 and stored("Changed by another user") == 1
+            dialog.get_by_role("button", name="Cancel", exact=True).click()
+            page.get_by_role("button", name="Refresh", exact=True).click()
+            expect(page.locator(".record", has_text="Changed by another user")).to_be_visible()
+            checks.append("stale REVISION_CONFLICT is not retried or overwritten; the user is told to reload and sees the other change")
+
             # Selection is reset consistently when an acknowledged/retried new build becomes current.
             nav("builds"); control("drop-next")
             page.get_by_role("button", name="+ Record build", exact=True).first.click()

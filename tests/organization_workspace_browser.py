@@ -53,7 +53,7 @@ def main():
           }
           customElements.define('navyix-workbench',WorkbenchPresentationStub);
         ''')
-        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/organization-client.mjs','apps/web/workbench/organization-picker.mjs','apps/web/workbench/connected.mjs']))
+        page.add_script_tag(content=bundle(['packages/workflow/src/workflow.mjs','apps/web/workbench/ui-kit.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/organization-client.mjs','apps/web/workbench/organization-picker.mjs','apps/web/workbench/connected.mjs']))
         page.evaluate("()=>{window.work=document.createElement('navyix-connected-workbench');work.setAttribute('organization-picker','');document.body.append(work);}")
         page.get_by_role('button',name='North Engineering OWNER').wait_for()
         check('connected shell displays directory after its session is loaded',page.locator('navyix-organization-picker').count()==1)

@@ -1,6 +1,7 @@
 import './app.mjs';
 import './organization-picker.mjs';
 import { BrowserWorkspace } from './client.mjs';
+import { WRITE_RETRY, classifyWriteFailure, writeRetryDelay } from './workflow.mjs';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LocalWorkbench = customElements.get('navyix-workbench');
@@ -15,7 +16,10 @@ const CONNECTED_SECTIONS = [
 class NavyixConnectedWorkbench extends LocalWorkbench {
   constructor() {
     super(); this.phase = 'loading'; this.busy = false;
-    this.api = new BrowserWorkspace({ onSessionLost: () => { this.phase = 'signedout'; this.render(); } });
+    this.api = new BrowserWorkspace({ onSessionLost: () => { this.phase = 'signedout'; this.render(); },
+      // Transient serialization conflicts only (rule: packages/workflow/src/workflow.mjs, docs/CONFLICT_RETRY.md).
+      writeRetry: { classify: classifyWriteFailure, delay: attempt => writeRetryDelay(attempt), maxRetries: WRITE_RETRY.maxRetries,
+        onRetry: ({ attempt, maxRetries }) => this.retryStatus(`The server is busy with another change. Retrying the same save automatically (${attempt} of ${maxRetries})…`) } });
     this.workspace = { projects: [], revision: 0 };
   }
   connectedCallback() {
@@ -92,15 +96,32 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
       this.error = ''; this.render();
     } catch (e) { this.failure(e, true); }
   }
+  /** Live status while a transient write conflict is retried automatically; shown in the page and in an open form dialog. */
+  retryStatus(text) {
+    for (const host of [this.root?.querySelector('#alerts'), this.shadowRoot?.querySelector('dialog[open] form')].filter(Boolean)) {
+      let box = host.querySelector('[data-retry-status]');
+      if (!box) {
+        box = document.createElement('div'); box.dataset.retryStatus = ''; box.setAttribute('role', 'status'); box.className = 'retry-status';
+        const p = document.createElement('p'), stop = document.createElement('button');
+        stop.type = 'button'; stop.className = 'btn'; stop.dataset.action = 'stop-retry'; stop.textContent = 'Stop retrying';
+        box.append(p, stop); host.append(box);
+      }
+      box.querySelector('p').textContent = text;
+    }
+  }
+  clearRetryStatus() { this.shadowRoot?.querySelectorAll('[data-retry-status]').forEach(el => el.remove()); this.root?.querySelectorAll?.('[data-retry-status]').forEach(el => el.remove()); }
   failure(error, full = false) {
     if (error.code === 'STALE_CONTEXT') return;
-    this.error = error.message;
+    this.error = error.code === 'REVISION_CONFLICT'
+      ? 'Someone else changed this project before your save. Your change was NOT saved and nothing was overwritten. Reload from server to see the latest version, then make your change again.'
+      : error.message;
     if (error.status === 404) { this.api.projects = []; this.api.project = null; this.api.readiness = {}; this.phase = 'error'; }
     if (error.status === 401) this.phase = 'signedout'; else if (full || error.code === 'SAVED_REFRESH_FAILED') this.phase = 'error';
     if (full || this.phase !== 'ready') this.render(); else this.renderAlert();
   }
   setBusy(value) {
     this.busy = value;
+    if (!value) this.clearRetryStatus();
     if (value) this.root.querySelectorAll('button:not(:disabled), select:not(:disabled)').forEach(el => { el.dataset.serverDisabled = ''; el.disabled = true; });
     else this.root.querySelectorAll('[data-server-disabled]').forEach(el => { delete el.dataset.serverDisabled; el.disabled = false; });
     this.pendingControls();
@@ -211,6 +232,7 @@ class NavyixConnectedWorkbench extends LocalWorkbench {
   async onClick(event) {
     const el = event.target.closest('[data-action]'); if (!el) return;
     const action = el.dataset.action;
+    if (action === 'stop-retry') { this.api.cancelRetry(); return; }
     if (this.busy) return;
     try {
       if (['sample','reset','raw-export'].includes(action)) throw new Error('Local preview actions are unavailable in server mode.');

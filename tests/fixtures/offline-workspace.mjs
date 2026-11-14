@@ -2,7 +2,7 @@
 function installOfflineTransport() {
   const A='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',B='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const orgs=new Map([[A,new Map()],[B,new Map()]]), receipts=new Map(), revoked=new Set(), readonly=new Set(),calls=[];
-  let serial=0, authenticated=true, drop=false;
+  let serial=0, authenticated=true, drop=false, conflictsLeft=0, staleNext=false;
   // Opaque-origin component tests lack randomUUID. This deterministic fixture is NOT production crypto.
   if (!crypto.randomUUID) Object.defineProperty(crypto,'randomUUID',{value:()=>`11111111-1111-4111-8111-${String(++serial).padStart(12,'0')}`});
   window.previewStorageReads=0;
@@ -26,12 +26,14 @@ function installOfflineTransport() {
       return response(p);
     }
     if(readonly.has(org))return fail(403,'FORBIDDEN','This test membership is read-only.');
-    const key=org+':'+init.headers['idempotency-key'],body=JSON.parse(init.body);
+    if(conflictsLeft>0){conflictsLeft--;return fail(409,'CONFLICT','Concurrent change. Reload, or retry the same request with its original idempotency key.');}
+    if(staleNext&&p){staleNext=false;ps.set(p.id,applyCommand(p,{type:'requirement.add',input:{title:'Changed by another user',acceptance:'Concurrent synthetic edit'}}));}
+    const key=org+':'+init.headers['idempotency-key'],body=JSON.parse(init.body),current=ps.get(projectId);
     if(receipts.has(key))return response(receipts.get(key));
     let next;
     try{
       if(!projectId)next=createProject(body);
-      else {if(!p)return fail(404,'NOT_FOUND','Unknown project.');if(body.expectedRevision!==p.revision)return fail(409,'REVISION_CONFLICT','Reload the project.');next=applyCommand(p,{type:body.type,input:body.input});}
+      else {if(!current)return fail(404,'NOT_FOUND','Unknown project.');if(body.expectedRevision!==current.revision)return fail(409,'REVISION_CONFLICT','Project changed. Reload before editing.');next=applyCommand(current,{type:body.type,input:body.input});}
     }catch(e){return fail(400,'INVALID_INPUT',e.message);}
     ps.set(next.id,next);const ack={projectId:next.id,revision:next.revision,requestId:init.headers['idempotency-key']};receipts.set(key,ack);
     if(drop){drop=false;throw new TypeError('Synthetic acknowledgement lost after commit.');}
@@ -39,6 +41,8 @@ function installOfflineTransport() {
   };
   window.__offline={downloads:[],control({action,orgId,value}){
     if(action==='drop-next')drop=true;
+    if(action==='conflict-next')conflictsLeft=Number(value)||0;
+    if(action==='stale-next')staleNext=true;
     if(action==='revoke')revoked.add(orgId);
     if(action==='restore')revoked.delete(orgId);
     if(action==='read-only')value?readonly.add(orgId):readonly.delete(orgId);
