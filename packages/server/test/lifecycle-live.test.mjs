@@ -107,7 +107,7 @@ test('live PostgreSQL organization lifecycle: suspension, removal, last owner, u
     await t.test('owner-only export contains the organization’s records only, no token hashes, and is audited', async () => {
       await assert.rejects(life.exportOrganization(p(adminUser), orgs[0], {}, randomUUID()), e => e.status === 404);
       const key = randomUUID(), doc = await life.exportOrganization(p(owner), orgs[0], {}, key);
-      assert.equal(doc.format, 'navyix-organization-export/1'); assert.equal(doc.requestId, key); assert.equal(doc.organization.id, orgs[0]);
+      assert.equal(doc.format, 'navyix-organization-export/2'); assert.equal(doc.requestId, key); assert.equal(doc.organization.id, orgs[0]);
       assert.deepEqual(doc.projects.map(x => x.id).sort(), [project, soleProject].sort());
       const text = JSON.stringify(doc);
       assert.ok(!text.includes(foreignProject)); assert.ok(!text.includes(foreign)); assert.ok(!text.includes('a'.repeat(64))); assert.ok(!/tokenHash|token_hash/.test(text));

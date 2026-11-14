@@ -16,12 +16,12 @@ export class BrowserWorkspace {
   }
   clear() { this.authenticated = false; this.csrf = null; this.expiresAt = null; this.orgId = null; this.projects = []; this.project = null; this.buildId = null; this.readiness = {}; this.pending = null; this.writeFlight = null; }
   assertCurrent(version) { if (version !== this.generation) throw error('STALE_CONTEXT', 'Workspace context changed.'); }
-  async request(path, { body, key, method = 'GET' } = {}) {
+  async request(path, { body, key, method = 'GET', timeoutMs = 20000 } = {}) {
     const generation = this.generation;
     const headers = { accept: 'application/json' };
     if (method === 'POST') { headers['content-type'] = 'application/json'; headers['x-navyix-csrf'] = this.csrf || ''; if (key) headers['idempotency-key'] = key; }
     let response, value;
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 20000);
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), Math.min(Math.max(timeoutMs, 1000), 120000));
     try {
       response = await this.fetcher('/api/browser/' + path, { method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal,
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });

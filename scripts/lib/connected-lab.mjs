@@ -273,6 +273,7 @@ export async function execute(root, settings, dependencies = {}) {
       'Load, availability, backup/recovery', 'Container images of the app', 'Real GitHub evidence collection (disabled in the lab)',
       'Expired invitation is simulated by shifting its stored timestamps with administrative SQL (no wall-clock wait)',
       'Organization deletion processing (operator script) is exercised by the strict integration lab, not this browser journey',
+      'Member erasure runs the operator script with --allow-early (the 72-hour cooling-off is not waited out) as the disposable postgres superuser',
       'G5 AI drafts use the deterministic fake adapter: no real provider call, model quality or provider retention/region behaviour is exercised'] };
   let c, safeEnv, secrets = [], workDir, completed = false;
   const containers = [];
@@ -437,6 +438,8 @@ export async function execute(root, settings, dependencies = {}) {
 
     const config = { runId: c.runId, origin: webOrigin, apiOrigin: `http://127.0.0.1:${apiPort}`, issuer: idp.issuer, spkiPin: pin,
       artifacts, dbContainer: db, database: c.database, orgA, orgB,
+      // Only for the documented operator erasure script (RLS-exempt admin); redacted from every report.
+      operatorDatabaseUrl: urls.admin,
       users: Object.fromEntries(Object.values(c.users).map(u => [u.key, { username: u.username, password: u.password, email: u.email, role: u.role, org: u.org, subject: u.subject }])) };
     const journey = await step('Rendered Chromium journey against the real origin', settings.python, ['tests/connected_lab_browser.py'],
       { input: JSON.stringify(config), timeout: 900_000, env: { ...safeEnv, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' } }, { optional: true });

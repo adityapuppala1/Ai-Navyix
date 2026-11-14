@@ -2,7 +2,7 @@ import { reject } from './config.mjs';
 const UUID = '[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}';
 /** Fixed G4 lifecycle routes only. Identity still comes from the HttpOnly session; roles are never forwarded. */
 export function lifecycleProxyTarget(url, method) {
-  const m = new RegExp(`^/api/browser/api/orgs/(${UUID})/lifecycle/(?:members(?:/(${UUID})/(suspend|reactivate|remove))?|usage|export|deletion-requests(?:/(${UUID})/cancel)?)$`).exec(url.pathname);
+  const m = new RegExp(`^/api/browser/api/orgs/(${UUID})/lifecycle/(?:members(?:/(${UUID})/(suspend|reactivate|remove|restore|transfer-ownership|erasure-requests))?|usage|export|deletion-requests(?:/(${UUID})/cancel)?|erasure-requests/(${UUID})/cancel)$`).exec(url.pathname);
   if (!m) return null;
   const tail = url.pathname.split('/lifecycle/')[1];
   const read = tail === 'members' || tail === 'usage';

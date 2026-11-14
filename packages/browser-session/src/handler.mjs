@@ -145,13 +145,15 @@ export function browserHandler({ config, store, oidc, fetcher = fetch, clock = D
       }
       if (req.signal.aborted) reject(400, 'BODY_ABORTED', 'Request was cancelled before forwarding.');
       // After dispatch a timeout/abort has an uncertain write outcome: return 502, not a safe-to-resubmit 4xx.
-      const upstreamSignal = AbortSignal.any([req.signal, AbortSignal.timeout(15000)]);
+      // The owner export is the one large response: it is assembled from pages by the API and bounded at 16 MB here.
+      const exportRead = /^\/v1\/orgs\/[0-9a-f-]{36}\/lifecycle\/export$/i.test(target);
+      const upstreamSignal = AbortSignal.any([req.signal, AbortSignal.timeout(exportRead ? 60000 : 15000)]);
       let response, value;
       try {
         response = await fetcher(config.apiOrigin + target, { method: req.method, headers: outgoing, body,
           redirect: 'error', cache: 'no-store', signal: upstreamSignal });
         if (!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) { discardBody(response); throw new Error('Expected JSON.'); }
-        value = JSON.parse(await limitedText(response, 4_000_000, { signal: upstreamSignal, timeoutMs: 15000 }));
+        value = JSON.parse(await limitedText(response, exportRead ? 16_000_000 : 4_000_000, { signal: upstreamSignal, timeoutMs: exportRead ? 60000 : 15000, ...(exportRead ? { maxChunks: 16384 } : {}) }));
       } catch { reject(502, 'BACKEND_UNAVAILABLE', 'The server could not confirm this operation. Retry the same request, not a new submission.'); }
       if (response.status === 401) {
         await store.deleteSession(s.key);

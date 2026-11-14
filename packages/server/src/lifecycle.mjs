@@ -3,7 +3,20 @@ import { ApiError, object, uuid } from './errors.mjs';
 
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const input = message => new ApiError(400, 'INVALID_INPUT', message);
-const MEMBER_ACTIONS = Object.freeze({ suspend: 'member.suspend', reactivate: 'member.reactivate', remove: 'member.remove' });
+const MEMBER_ACTIONS = Object.freeze({ suspend: 'member.suspend', reactivate: 'member.reactivate', remove: 'member.remove',
+  restore: 'member.restore', 'transfer-ownership': 'ownership.transfer' });
+/** Self-service export ceiling for the assembled document (the browser boundary reads at most 16 MB). */
+export const EXPORT_MAX_BYTES = 15_000_000;
+/** Large sections are read page by page inside ONE transaction; page sizes keep each database result small. */
+export const EXPORT_SECTIONS = Object.freeze([['members', 500], ['projects', 4], ['savedAssessments', 20], ['githubObservations', 100]]);
+const EXPORT_FORMAT = 'navyix-organization-export/2';
+/** Shorter than the browser boundary's 60 s export deadline: a slow export fails (and rolls back its audit row) as a whole. */
+export const EXPORT_TIMEOUT_MS = 50_000;
+const reasonText = value => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text || text.length > 500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) throw input('Give a reason of 1–500 characters.');
+  return text;
+};
 export function lifecyclePrincipal(principal) {
   if (!principal || typeof principal.issuer !== 'string' || !principal.issuer || principal.issuer.length > 2048 ||
       typeof principal.subject !== 'string' || !principal.subject || principal.subject.length > 255) throw new ApiError(401, 'UNAUTHENTICATED', 'A verified account is required.');
@@ -37,13 +50,28 @@ export class LifecycleService {
   async exportOrganization(principal, orgId, value, requestId) {
     const actor = lifecyclePrincipal(principal); orgId = uuid(orgId); requestId = uuid(requestId);
     object(value, []);
-    return this.repository.execute(actor, 'export', orgId, {}, requestId);
+    return this.repository.exportDocument(actor, orgId, requestId);
+  }
+  /** Records a request to erase a REMOVED member's personal data. Nothing is erased here (operator script). */
+  async requestErasure(principal, orgId, userId, value, requestId) {
+    const actor = lifecyclePrincipal(principal); orgId = uuid(orgId); userId = uuid(userId); requestId = uuid(requestId);
+    object(value, ['expectedRevision', 'reason']);
+    const expectedRevision = value.expectedRevision;
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision > 2147483646) throw input('expectedRevision must be the member revision shown in the list.');
+    const reason = reasonText(value.reason);
+    const requestHash = fingerprint({ operation: 'erasure.request', orgId, userId, expectedRevision, reason });
+    return this.repository.execute(actor, 'erasure.request', orgId, { userId, expectedRevision, reason, requestHash }, requestId);
+  }
+  async cancelErasure(principal, orgId, erasureRequestId, value, requestId) {
+    const actor = lifecyclePrincipal(principal); orgId = uuid(orgId); erasureRequestId = uuid(erasureRequestId); requestId = uuid(requestId);
+    object(value, []);
+    const requestHash = fingerprint({ operation: 'erasure.cancel', orgId, erasureRequestId });
+    return this.repository.execute(actor, 'erasure.cancel', orgId, { erasureRequestId, requestHash }, requestId);
   }
   async requestDeletion(principal, orgId, value, requestId) {
     const actor = lifecyclePrincipal(principal); orgId = uuid(orgId); requestId = uuid(requestId);
     object(value, ['reason', 'confirmSlug']);
-    const reason = typeof value.reason === 'string' ? value.reason.trim() : '';
-    if (!reason || reason.length > 500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(reason)) throw input('Give a reason of 1–500 characters.');
+    const reason = reasonText(value.reason);
     if (typeof value.confirmSlug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.confirmSlug) || value.confirmSlug.length > 255) throw input('Type the organization slug to confirm.');
     const requestHash = fingerprint({ operation: 'deletion.request', orgId, reason, confirmSlug: value.confirmSlug });
     return this.repository.execute(actor, 'deletion.request', orgId, { reason, confirmSlug: value.confirmSlug, requestHash }, requestId);
@@ -68,6 +96,7 @@ export function lifecycleError(error) {
   if (code === 'NXL04') return new ApiError(413, 'EXPORT_TOO_LARGE', 'This organization exceeds the self-service export limit. Ask an operator for the administrative export.');
   if (code === 'NXL05') return new ApiError(403, 'ROLE_FORBIDDEN', 'Administrators cannot change owners or other administrators.');
   if (code === 'NXL06') return new ApiError(409, 'INVALID_TRANSITION', 'That change does not apply to the current status. Reload the list.');
+  if (code === 'NXL07') return new ApiError(409, 'ERASURE_RECORDED', 'A personal-data erasure is requested or completed for this member. Cancel an open request first; an erased member cannot be restored.');
   if (['P2034', 'P2002'].includes(error?.code) || ['40001', '40P01', '23505'].includes(code))
     return new ApiError(409, 'CONFLICT', 'The member or request changed, or the request ID was reused. Reload; retry uncertain changes with the original request ID.');
   return null;
@@ -87,21 +116,59 @@ export class PrismaLifecycleRepository {
         AND o.rolname='navyix_lifecycle_executor' AND NOT o.rolsuper AND NOT o.rolbypassrls AND NOT o.rolcanlogin
         AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp','row_security=on']) AS guarded
       FROM pg_roles r WHERE r.rolname=current_user`);
-    if (!r?.safe || !r.isolated || !r.nonowner || r.tables !== 3 || !r.guarded) throw new Error('Lifecycle migration or restricted function owner is unavailable.');
+    if (!r?.safe || !r.isolated || !r.nonowner || r.tables !== 4 || !r.guarded) throw new Error('Lifecycle migration or restricted function owner is unavailable.');
   }
-  async execute(principal, command, orgId, payload, requestId) {
+  async transaction(principal, orgId, work, timeout = 15000) {
     try {
       return await this.prisma.$transaction(async tx => {
         await tx.$queryRawUnsafe(`SELECT set_config('navyix.issuer',$1,true),set_config('navyix.subject',$2,true),set_config('navyix.org_id',$3,true)`,
           principal.issuer, principal.subject, orgId);
-        const [row] = await tx.$queryRawUnsafe('SELECT navyix_lifecycle.execute($1,$2::uuid,$3::jsonb,$4::uuid) AS result', command, orgId, JSON.stringify(payload), requestId);
-        if (!row?.result || typeof row.result !== 'object') throw new Error('Invalid lifecycle response.');
-        return row.result;
-      }, { isolationLevel: 'Serializable', maxWait: 3000, timeout: 15000 });
+        return work(async (command, payload, requestId) => {
+          const [row] = await tx.$queryRawUnsafe('SELECT navyix_lifecycle.execute($1,$2::uuid,$3::jsonb,$4::uuid) AS result', command, orgId, JSON.stringify(payload), requestId);
+          if (!row?.result || typeof row.result !== 'object') throw new Error('Invalid lifecycle response.');
+          return row.result;
+        });
+      }, { isolationLevel: 'Serializable', maxWait: 3000, timeout });
     } catch (error) {
       const mapped = lifecycleError(error);
       if (mapped) throw mapped;
       throw error;
     }
+  }
+  async execute(principal, command, orgId, payload, requestId) {
+    return this.transaction(principal, orgId, call => call(command, payload, requestId));
+  }
+  /**
+   * Paged export: the audited header and every page are read in ONE serializable transaction, so the document is a
+   * single consistent snapshot and the audit row commits only together with a complete read. Pages are requested in a
+   * fixed order with server-chosen sizes; the assembled document is bounded by EXPORT_MAX_BYTES (413 otherwise; the
+   * transaction rolls back, so nothing is audited).
+   */
+  async exportDocument(principal, orgId, requestId) {
+    return this.transaction(principal, orgId, async call => {
+      const head = await call('export', {}, requestId);
+      if (head.format !== EXPORT_FORMAT || head.requestId !== requestId) throw new Error('Invalid lifecycle response.');
+      let bytes = Buffer.byteLength(JSON.stringify(head));
+      const sections = {};
+      for (const [section, limit] of EXPORT_SECTIONS) {
+        const items = []; let after = null;
+        for (let page = 0; ; page++) {
+          const r = await call('export.page', { section, after, limit }, requestId);
+          if (r.section !== section || !Array.isArray(r.items) || r.items.length > limit || page > 100_000 ||
+              (r.next !== null && (typeof r.next !== 'string' || r.next === after || r.items.length !== limit))) throw new Error('Invalid lifecycle response.');
+          for (const item of r.items) {
+            bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
+            if (bytes > EXPORT_MAX_BYTES) throw new ApiError(413, 'EXPORT_TOO_LARGE', 'This organization exceeds the self-service export limit. Ask an operator for the administrative export.');
+            items.push(item);
+          }
+          if (r.next === null) break;
+          after = r.next;
+        }
+        sections[section] = items;
+      }
+      const { format, exportedAt, organization, invitations, deletionRequests, erasureRequests, auditEvents, limits } = head;
+      return { format, exportedAt, requestId, organization, ...sections, invitations, deletionRequests, erasureRequests, auditEvents,
+        limits: { ...limits, documentBytes: EXPORT_MAX_BYTES } };
+    }, EXPORT_TIMEOUT_MS);
   }
 }

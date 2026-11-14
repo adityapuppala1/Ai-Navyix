@@ -22,11 +22,13 @@ async function body(req) {
 }
 /** Route table. Returns null for unrelated paths so other /v1 handlers run unchanged. */
 export function lifecycleRoute(pathname) {
-  const m = new RegExp(`^/v1/orgs/(${ID})/lifecycle/(?:(members)(?:/(${ID})/(suspend|reactivate|remove))?|(usage)|(export)|(deletion-requests)(?:/(${ID})/cancel)?)$`, 'i').exec(pathname);
+  const m = new RegExp(`^/v1/orgs/(${ID})/lifecycle/(?:(members)(?:/(${ID})/(suspend|reactivate|remove|restore|transfer-ownership|erasure-requests))?|(usage)|(export)|(deletion-requests)(?:/(${ID})/cancel)?|(erasure-requests)/(${ID})/cancel)$`, 'i').exec(pathname);
   if (!m) return null;
-  const [, orgId, members, userId, action, usage, exportPath, deletion, deletionId] = m;
+  const [, orgId, members, userId, action, usage, exportPath, deletion, deletionId, erasure, erasureId] = m;
   if (members && !userId) return { orgId, kind: 'members', method: 'GET' };
+  if (members && action.toLowerCase() === 'erasure-requests') return { orgId, kind: 'erasure.request', userId, method: 'POST' };
   if (members) return { orgId, kind: 'member', userId, action, method: 'POST' };
+  if (erasure) return { orgId, kind: 'erasure.cancel', erasureId, method: 'POST' };
   if (usage) return { orgId, kind: 'usage', method: 'GET' };
   if (exportPath) return { orgId, kind: 'export', method: 'POST' };
   if (deletion && deletionId) return { orgId, kind: 'deletion.cancel', deletionId, method: 'POST' };
@@ -61,6 +63,8 @@ export function createLifecycleHandler({ service, authenticate, onError = () => 
       if (route.kind === 'member') return send(200, await service.changeMember(principal, route.orgId, route.userId, route.action.toLowerCase(), value, key));
       if (route.kind === 'export') return send(200, await service.exportOrganization(principal, route.orgId, value, key));
       if (route.kind === 'deletion.cancel') return send(200, await service.cancelDeletion(principal, route.orgId, route.deletionId, value, key));
+      if (route.kind === 'erasure.request') return send(201, await service.requestErasure(principal, route.orgId, route.userId, value, key));
+      if (route.kind === 'erasure.cancel') return send(200, await service.cancelErasure(principal, route.orgId, route.erasureId, value, key));
       return send(201, await service.requestDeletion(principal, route.orgId, value, key));
     } catch (error) {
       req.resume();

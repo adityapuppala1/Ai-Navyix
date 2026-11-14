@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { parseArgs, PURGE, COOLING_OFF_HOURS, processDeletion } from '../../apps/api/scripts/process-deletion-request.mjs';
+import * as erasure from '../../apps/api/scripts/process-member-erasure.mjs';
 const read = name => readFile(new URL('../../' + name, import.meta.url), 'utf8');
 const id = '11111111-1111-4111-8111-111111111111', org = '22222222-2222-4222-8222-222222222222';
 const env = { MIGRATION_DATABASE_URL: 'postgresql://admin@localhost/db' };
@@ -27,6 +28,7 @@ test('every purge statement is scoped to one organization and ordered child-firs
   assert.ok(order.indexOf('Membership') > order.indexOf('GitHubObservation'));
   assert.ok(order.indexOf('Project') > order.indexOf('WorkflowState'));
   assert.equal(order.at(-1), 'Organization');
+  assert.ok(order.indexOf('navyix_lifecycle.erasure_request') >= 0 && order.indexOf('navyix_lifecycle.erasure_request') < order.indexOf('Membership'));
 });
 test('processing refuses an RLS-subject (application) login before reading any request', async () => {
   const calls = [];
@@ -43,4 +45,30 @@ test('lifecycle routes are opt-in, require the authenticated API, and the page r
   assert.match(page, /NAVYIX_BROWSER_ENABLED !== 'true' \|\| process\.env\.NAVYIX_LIFECYCLE_ENABLED !== 'true'/);
   const sync = await read('scripts/sync-workbench.mjs');
   assert.match(sync, /lifecycle-client\.mjs/); assert.doesNotMatch(sync, /lifecycle-route|lifecycle\.mjs'/);
+});
+
+const user = '33333333-3333-4333-8333-333333333333';
+test('member erasure script defaults to a dry run and needs the organization and member confirmations to execute', () => {
+  assert.deepEqual(erasure.parseArgs(['--request', id], env), { request: id, execute: false, confirmUser: null, allowEarly: false });
+  const ok = erasure.parseArgs(['--request', id, '--execute', '--confirm-user', user], { ...env, CONFIRM_MEMBER_ERASURE: org });
+  assert.equal(ok.execute, true); assert.equal(ok.confirmUser, user);
+  for (const [args, extra] of [
+    [[], {}], [['--request', 'nope'], {}], [['--request', id], { MIGRATION_DATABASE_URL: '' }],
+    [['--request', id, '--execute'], { CONFIRM_MEMBER_ERASURE: org }],
+    [['--request', id, '--execute', '--confirm-user', user], {}],
+    [['--request', id, '--execute', '--confirm-user', user], { CONFIRM_MEMBER_ERASURE: 'yes' }],
+    [['--request', id, '--execute', '--confirm-user', 'someone@example.test'], { CONFIRM_MEMBER_ERASURE: org }],
+    [['--request', id, '--confirm-user', user], { CONFIRM_MEMBER_ERASURE: org }],
+    [['--request', id, '--allow-early'], {}], [['--request', id, '--request', id], {}], [['--request', id, '--force'], {}]
+  ]) assert.throws(() => erasure.parseArgs(args, { ...env, ...extra }), /Usage/, JSON.stringify(args));
+  assert.equal(erasure.COOLING_OFF_HOURS, 72);
+});
+test('member erasure refuses an RLS-subject login before reading any request, and never edits or deletes audit rows', async () => {
+  const calls = [];
+  const db = { $transaction: async fn => fn({ $queryRawUnsafe: async sql => { calls.push(sql); return [{ exempt: false }]; }, $executeRawUnsafe: async () => { throw new Error('must not write'); } }) };
+  await assert.rejects(erasure.processErasure(db, { request: id, execute: true, confirmUser: user }, { confirmOrg: org }), /RLS-exempt/);
+  assert.equal(calls.length, 1);
+  const source = await read('apps/api/scripts/process-member-erasure.mjs');
+  assert.doesNotMatch(source, /UPDATE public."AuditEvent"|DELETE FROM/i, 'audit history is append-only and nothing is deleted');
+  assert.match(source, /INSERT INTO public."AuditEvent"/);
 });

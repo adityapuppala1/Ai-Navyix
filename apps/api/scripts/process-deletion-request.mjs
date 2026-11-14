@@ -13,6 +13,7 @@ export const PURGE = Object.freeze([
   ['navyix_ai.request', 'DELETE FROM navyix_ai.request WHERE org_id=$1::uuid'],
   ['navyix_ai.approval', 'DELETE FROM navyix_ai.approval WHERE org_id=$1::uuid'],
   ['navyix_lifecycle.request', 'DELETE FROM navyix_lifecycle.request WHERE org_id=$1::uuid'],
+  ['navyix_lifecycle.erasure_request', 'DELETE FROM navyix_lifecycle.erasure_request WHERE org_id=$1::uuid'],
   ['navyix_lifecycle.member_status', 'DELETE FROM navyix_lifecycle.member_status WHERE org_id=$1::uuid'],
   ['navyix_invitations.request', 'DELETE FROM navyix_invitations.request WHERE org_id=$1::uuid'],
   ['navyix_invitations.invitation', 'DELETE FROM navyix_invitations.invitation WHERE org_id=$1::uuid'],
@@ -40,6 +41,7 @@ const ORPHAN_USERS = `DELETE FROM public."User" u WHERE u.id = ANY($1::uuid[])
   AND NOT EXISTS (SELECT 1 FROM navyix_invitations.invitation i WHERE i.created_by=u.id OR i.accepted_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_lifecycle.member_status s WHERE s.user_id=u.id OR s.changed_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_lifecycle.deletion_request d WHERE d.requested_by=u.id OR d.cancelled_by=u.id)
+  AND NOT EXISTS (SELECT 1 FROM navyix_lifecycle.erasure_request e WHERE e.user_id=u.id OR e.requested_by=u.id OR e.cancelled_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.approval a WHERE a.created_by=u.id OR a.revoked_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.run r WHERE r.actor_id=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.decision d WHERE d.actor_id=u.id)`;

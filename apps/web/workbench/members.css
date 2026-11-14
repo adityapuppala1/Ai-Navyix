@@ -13,3 +13,5 @@
 .usage-item meter{display:block;width:100%;margin-top:6px}
 .danger-zone{margin-top:18px;padding-top:16px;border-top:1px solid var(--k-line)}
 .danger-zone h3{margin:0 0 6px;font:600 15px var(--k-display)}
+.member-actions{gap:8px}
+.member-actions + small{display:block;margin-top:4px}

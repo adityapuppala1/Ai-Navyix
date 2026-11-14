@@ -9,8 +9,12 @@ const STATUS_TONE = { active: 'good', suspended: 'warn', removed: 'bad' };
 const ACTION_COPY = {
   suspend: { title: 'Suspend member?', label: 'Suspend member', text: 'They lose access to this organization on their next request. You can reactivate them later.' },
   reactivate: { title: 'Reactivate member?', label: 'Reactivate member', text: 'Their organization membership becomes active again. Project access they still hold applies again.' },
-  remove: { title: 'Remove member?', label: 'Remove member', text: 'They lose organization access and all project access in this organization. Removal cannot be undone here; re-adding needs an operator.' }
+  remove: { title: 'Remove member?', label: 'Remove member', text: 'They lose organization access and all project access in this organization. An owner can restore them later as a viewer; project access is not restored.' },
+  restore: { title: 'Restore member?', label: 'Restore member', text: 'They regain organization access as a viewer. Their earlier role and project access are not restored; grant project access again on Team access.' },
+  'transfer-ownership': { title: 'Transfer ownership?', label: 'Transfer ownership', text: 'They become an owner. You become an administrator immediately and lose owner-only controls: export, deletion, restore, erasure and ownership transfer. Only an owner can make you owner again.' }
 };
+const DONE = { suspend: 'is now suspended', reactivate: 'is active again', remove: 'is removed', restore: 'is restored as a viewer', 'transfer-ownership': 'is now an owner; you are an administrator' };
+const fmtBytes = n => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`;
 /** Organization members, usage, export and deletion request. Every decision is rechecked by the server. */
 class NavyixMembers extends NavyixScreen {
   constructor() {
@@ -24,7 +28,7 @@ class NavyixMembers extends NavyixScreen {
       columns: [
         { key: 'email', label: 'Member', sortable: true, render: m => `<div class="identity">${kit.avatar(m.email)}<div><strong class="wrap">${esc(m.email)}</strong><small>${m.self ? 'You' : m.accountActive ? 'Verified account' : 'Account disabled by an operator'}</small></div></div>` },
         { key: 'role', label: 'Role', sortable: true, render: m => esc(m.role.toLowerCase()) },
-        { key: 'status', label: 'Status', sortable: true, render: m => `${kit.badge(m.status, STATUS_TONE[m.status])}<small>Revision ${m.revision}</small>` },
+        { key: 'status', label: 'Status', sortable: true, render: m => `${kit.badge(m.status, STATUS_TONE[m.status])}${m.erasure ? ' ' + kit.badge(m.erasure.state === 'completed' ? 'data erased here' : 'erasure requested', m.erasure.state === 'completed' ? 'neutral' : 'warn') : ''}<small>Revision ${m.revision}</small>` },
         { key: 'actions', label: 'Action', render: m => this.rowActions(m) }
       ]
     });
@@ -70,12 +74,20 @@ class NavyixMembers extends NavyixScreen {
     } finally { if (generation === this.api.generation && this.isConnected) { this.busy = false; this.render(); this.main?.querySelector('[role="alert"]')?.focus(); } }
   }
   rowActions(m) {
-    if (!m.changeable) return `<span class="muted">${m.self ? 'Your membership · protected' : m.status === 'removed' ? 'Removed' : 'Protected'}</span>`;
     const disabled = this.busy || Boolean(this.client.pending), id = `data-user="${esc(m.userId)}"`;
-    const buttons = m.status === 'active'
-      ? kit.button({ label: 'Suspend', variant: 'secondary', size: 'sm', action: 'suspend', extra: id, disabled })
-      : kit.button({ label: 'Reactivate', variant: 'secondary', size: 'sm', action: 'reactivate', extra: id, disabled });
-    return `<div class="screen-row">${buttons}${kit.button({ label: 'Remove', variant: 'danger', size: 'sm', action: 'remove', extra: id, disabled })}</div>`;
+    const named = (label, action, variant) => kit.button({ label, variant, size: 'sm', action, disabled, extra: id });
+    if (m.status === 'removed') {
+      const parts = [];
+      if (m.restorable) parts.push(named('Restore', 'restore', 'secondary'));
+      if (m.erasable) parts.push(named('Request erasure', 'erase', 'danger'));
+      if (m.erasure?.state === 'requested') parts.push(named('Cancel erasure', 'cancel-erasure', 'secondary'));
+      const note = m.erasure?.state === 'completed' ? 'Removed · personal data erased in this organization' : m.erasure?.state === 'requested' ? 'Removed · erasure waits for an operator' : 'Removed';
+      return parts.length ? `<div class="screen-row member-actions">${parts.join('')}</div><small>${note}</small>` : `<span class="muted">${note}</span>`;
+    }
+    if (!m.changeable) return `<span class="muted">${m.self ? 'Your membership · protected' : 'Protected'}</span>`;
+    const buttons = m.status === 'active' ? named('Suspend', 'suspend', 'secondary') : named('Reactivate', 'reactivate', 'secondary');
+    const transfer = m.transferable ? named('Make owner', 'transfer-ownership', 'secondary') : '';
+    return `<div class="screen-row member-actions">${buttons}${transfer}${named('Remove', 'remove', 'danger')}</div>`;
   }
   async afterWrite(result, title, message) {
     try { await this.client.load(this.client.orgId); this.notify(title, message, 'good'); }
@@ -88,19 +100,34 @@ class NavyixMembers extends NavyixScreen {
     this.dialogOpen = true;
     const ok = await this.ui.openDialog({ title: copy.title, eyebrow: 'CONFIRM MEMBERSHIP CHANGE', size: 'sm', initialFocus: '[data-k-result="0"]',
       body: `<div class="dialog-facts"><p><strong>${esc(m.email)}</strong> · ${esc(m.role.toLowerCase())}</p><p>${copy.text}</p><p class="fine">The server rechecks your authority, the last-owner rule and revision ${m.revision} before saving.</p></div>`,
-      actions: [{ label: 'Cancel', value: false }, { label: copy.label, value: true, variant: action === 'reactivate' ? 'primary' : 'danger' }] });
+      actions: [{ label: 'Cancel', value: false }, { label: copy.label, value: true, variant: ['reactivate', 'restore'].includes(action) ? 'primary' : 'danger' }] });
     this.dialogOpen = false;
     if (ok !== true) return;
-    await this.task(async () => this.afterWrite(await this.client.change(action, userId), 'Membership updated', `${m.email} is now ${{ suspend: 'suspended', reactivate: 'active', remove: 'removed' }[action]}. Recorded in the audit log.`));
+    await this.task(async () => this.afterWrite(await this.client.change(action, userId), action === 'transfer-ownership' ? 'Ownership transferred' : 'Membership updated', `${m.email} ${DONE[action]}. Recorded in the audit log.`));
+  }
+  async confirmErasure(userId) {
+    const m = this.client.rows.find(r => r.userId === userId);
+    if (!m || this.dialogOpen) return;
+    this.dialogOpen = true;
+    const pending = this.ui.openDialog({ title: 'Request personal-data erasure?', eyebrow: 'CONFIRM ERASURE REQUEST', size: 'sm', initialFocus: '#erasure-reason',
+      body: `<div class="dialog-facts"><p><strong>${esc(m.email)}</strong> · removed</p><p>This records a request for an operator. Nothing is erased now. When processed, this person’s email is replaced by a pseudonym in this organization’s records; audit history is kept and refers only to an internal ID. An erased member cannot be restored.</p>${kit.field({ label: 'Reason', name: 'erasure-reason', textarea: true, rows: 2, maxlength: 500, extra: 'id="erasure-reason" required' })}</div>`,
+      actions: [{ label: 'Cancel', value: false }, { label: 'Record erasure request', value: true, variant: 'danger' }] });
+    const dialog = this.ui.openDialog.last;
+    const ok = await pending;
+    this.dialogOpen = false;
+    if (ok !== true) return;
+    const reason = String(dialog?.querySelector('#erasure-reason')?.value || '').trim();
+    if (!reason) { this.error = 'Give a reason for the erasure request. Nothing was sent.'; this.render(); this.main?.querySelector('[role="alert"]')?.focus(); return; }
+    await this.task(async () => this.afterWrite(await this.client.requestErasure(userId, reason), 'Erasure requested', `${m.email}: an operator must process the request. Nothing has been erased yet.`));
   }
   async exportData() {
     const doc = await this.task(() => this.client.exportOrganization());
     if (!doc) return;
-    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(doc)], { type: 'application/json' });
     const link = document.createElement('a'), url = URL.createObjectURL(blob);
     link.href = url; link.download = `navyix-export-${doc.organization.slug}-${doc.exportedAt.slice(0, 10)}.json`;
     this.shadowRoot.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    this.notify('Export ready', `Downloaded ${doc.projects.length} project(s) and ${doc.members.length} member record(s). The export was recorded in the audit log.`, 'good');
+    this.notify('Export ready', `Downloaded ${fmtBytes(blob.size)}: ${doc.projects.length} project(s), ${doc.savedAssessments.length} saved assessment(s) and ${doc.members.length} member record(s). The export was recorded in the audit log.`, 'good');
   }
   async submit(event) {
     if (event.target.id !== 'deletion-form') return;
@@ -124,6 +151,8 @@ class NavyixMembers extends NavyixScreen {
     if (this.client.pending) { this.error = 'Resolve the unconfirmed change first.'; this.render(); return; }
     if (action === 'refresh') { await this.task(() => this.client.load(this.client.orgId)); return; }
     if (action === 'export') { await this.exportData(); return; }
+    if (action === 'erase') { await this.confirmErasure(b.dataset.user); return; }
+    if (action === 'cancel-erasure') { const m = this.client.rows.find(r => r.userId === b.dataset.user); await this.task(async () => this.afterWrite(await this.client.cancelErasure(b.dataset.user), 'Erasure request cancelled', `${m?.email || 'The member'}: the request is closed. Nothing was erased.`)); return; }
     if (action === 'cancel-deletion') { await this.task(async () => this.afterWrite(await this.client.cancelDeletion(), 'Deletion request cancelled', 'The request is closed. Nothing was deleted.')); return; }
     if (ACTION_COPY[action]) await this.confirmMember(action, b.dataset.user);
   }
@@ -156,11 +185,11 @@ class NavyixMembers extends NavyixScreen {
     const failure = this.error ? focusable(kit.alert({ tone: 'bad', role: 'alert', body: esc(this.error) })) : '';
     const retry = this.client.pending ? kit.alert({ tone: 'warn', role: 'status', title: 'Change not confirmed.', body: 'Retry the original request; do not start a different change.', action: kit.button({ label: 'Retry original request', variant: 'secondary', size: 'sm', action: 'retry' }) }) : '';
     const org = `<section class="screen-card">${pick({ label: 'Organization', id: 'org', name: 'org', options: [['', 'Choose an organization'], ...this.orgs.map(o => [o.id, o.name])], value: this.client.orgId || '', disabled })}${this.orgs.length ? '' : '<p class="fine">No organizations you administer were found.</p>'}</section>`;
-    const members = `<section class="screen-card"><div class="screen-head"><div><h2>Members</h2><p>Suspension and removal take effect on the member’s next request.</p></div>${this.client.orgId ? kit.button({ label: 'Refresh', variant: 'ghost', size: 'sm', icon: 'refresh', action: 'refresh', disabled, loading: this.busy }) : ''}</div><div aria-busy="${this.busy}">${this.table.html()}</div>${this.client.rows.length ? this.nextStep('Project access is separate', 'Grant or revoke project roles from Team access. Invite new people from Invitations.', `${this.link('team', 'Open team access')}${this.link('invitations', 'Invite someone')}`) : ''}</section>`;
+    const members = `<section class="screen-card"><div class="screen-head"><div><h2>Members</h2><p>Suspension and removal take effect on the member’s next request. Owners can transfer ownership, restore removed members and request erasure.</p></div>${this.client.orgId ? kit.button({ label: 'Refresh', variant: 'ghost', size: 'sm', icon: 'refresh', action: 'refresh', disabled, loading: this.busy }) : ''}</div><div aria-busy="${this.busy}">${this.table.html()}</div>${this.client.rows.length ? this.nextStep('Project access is separate', 'Grant or revoke project roles from Team access. Invite new people from Invitations.', `${this.link('team', 'Open team access')}${this.link('invitations', 'Invite someone')}`) : ''}</section>`;
     let body = `${org}${members}<div class="screen-grid">${this.usageCard()}${this.dataCard()}</div>`;
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to manage members', 'You need owner or administrator membership in an organization.');
-    this.paint(`${this.hero('WORKSPACE / ORGANIZATION', 'Members and data', 'Suspend, reactivate or remove members, see usage, export your records, or request deletion.', 'under your control.')}${failure}${retry}${body}`);
+    this.paint(`${this.hero('WORKSPACE / ORGANIZATION', 'Members and data', 'Suspend, remove or restore members, transfer ownership, see usage, export your records, or request erasure or deletion.', 'under your control.')}${failure}${retry}${body}`);
   }
 }
 if (!customElements.get('navyix-members')) customElements.define('navyix-members', NavyixMembers);

@@ -7,7 +7,7 @@ import { ApiError } from '../src/errors.mjs';
 const org = '11111111-1111-4111-8111-111111111111', user = '22222222-2222-4222-8222-222222222222', key = '33333333-3333-4333-8333-333333333333';
 async function fixture(run) {
   const calls = [];
-  const service = Object.fromEntries(['members', 'usage', 'changeMember', 'exportOrganization', 'requestDeletion', 'cancelDeletion']
+  const service = Object.fromEntries(['members', 'usage', 'changeMember', 'exportOrganization', 'requestDeletion', 'cancelDeletion', 'requestErasure', 'cancelErasure']
     .map(name => [name, async (...args) => { calls.push({ name, args }); return { ok: true }; }]));
   const h = createLifecycleHandler({ service, authenticate: async header => { if (header !== 'Bearer signed') throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in'); return { issuer: 'https://issuer.test', subject: 'caller' }; } });
   const server = createServer((req, res) => h(req, res, () => { res.statusCode = 404; res.end('unrelated'); }));
@@ -66,3 +66,23 @@ test('route table rejects unknown actions, malformed IDs and extra path segments
   assert.equal(lifecycleRoute(`/v1/orgs/not-a-uuid/lifecycle/usage`), null);
   assert.deepEqual(lifecycleRoute(`${base}/usage`), { orgId: org, kind: 'usage', method: 'GET' });
 });
+
+test('restore, ownership transfer and erasure routes reach their service operations with path IDs', () => fixture(async ({ send, calls }) => {
+  for (const action of ['restore', 'transfer-ownership']) assert.equal((await send(`${base}/members/${user}/${action}`, 'POST', { expectedRevision: 1 })).status, 200);
+  assert.equal((await send(`${base}/members/${user}/erasure-requests`, 'POST', { expectedRevision: 1, reason: 'left' })).status, 201);
+  assert.equal((await send(`${base}/erasure-requests/${user}/cancel`, 'POST', {})).status, 200);
+  assert.deepEqual(calls.map(c => c.name), ['changeMember', 'changeMember', 'requestErasure', 'cancelErasure']);
+  assert.deepEqual(calls[1].args.slice(1), [org, user, 'transfer-ownership', { expectedRevision: 1 }, key]);
+  assert.deepEqual(calls[2].args.slice(1), [org, user, { expectedRevision: 1, reason: 'left' }, key]);
+  assert.deepEqual(calls[3].args.slice(1), [org, user, {}, key]);
+  assert.equal((await send(`${base}/members/${user}/erasure-requests`)).status, 405);
+  assert.equal(lifecycleRoute(`${base}/erasure-requests/${user}`), null);
+  assert.equal(lifecycleRoute(`${base}/members/${user}/promote-owner`), null);
+}));
+test('a paged export larger than 3.5 MB is returned intact as JSON', () => fixture(async ({ send, service }) => {
+  const doc = { format: 'navyix-organization-export/2', projects: Array.from({ length: 8 }, (_, i) => ({ id: i, pad: 'y'.repeat(500_000) })) };
+  service.exportOrganization = async () => doc;
+  const r = await send(`${base}/export`, 'POST', {});
+  const text = await r.text();
+  assert.equal(r.status, 200); assert.ok(Buffer.byteLength(text) > 3_500_000); assert.deepEqual(JSON.parse(text), doc);
+}));

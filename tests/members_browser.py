@@ -28,10 +28,13 @@ def main():
         page.add_script_tag(content='''
         window.id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');window.counter=100;
         crypto.randomUUID=()=>id(counter++);
-        window.calls=[];window.receipts=new Map();window.mode='normal';window.lose=true;window.org=id(1);window.deletion=null;
+        window.calls=[];window.receipts=new Map();window.mode='normal';window.lose=true;window.org=id(1);window.deletion=null;window.actorRole='OWNER';
         window.members=[
-          {userId:id(2),email:'owner@example.test',role:'OWNER',status:'active',revision:0,changeable:false,self:true,accountActive:true},
-          {userId:id(3),email:'viewer@example.test',role:'VIEWER',status:'active',revision:0,changeable:true,self:false,accountActive:true}];
+          {userId:id(2),email:'owner@example.test',role:'OWNER',status:'active',revision:0,self:true,accountActive:true,erasure:null},
+          {userId:id(3),email:'viewer@example.test',role:'VIEWER',status:'active',revision:0,self:false,accountActive:true,erasure:null}];
+        // Mirrors the server's flags; the real rules are enforced in SQL (lifecycle-live tests).
+        const listed=()=>members.map(m=>{const owner=actorRole==='OWNER';return {...m,changeable:!m.self&&m.status!=='removed',
+          transferable:owner&&!m.self&&m.role!=='OWNER'&&m.status==='active',restorable:owner&&m.status==='removed'&&!m.erasure,erasable:owner&&m.status==='removed'&&!m.erasure};});
         const usage=()=>({orgId:org,organizationName:'Navyix Engineering',actorRole:'OWNER',measuredAt:new Date().toISOString(),deletionRequest:deletion,
           usage:[['projects',3,100],['activeMembers',members.filter(m=>m.status==='active').length,null],['inactiveMembers',members.filter(m=>m.status!=='active').length,null],
             ['pendingInvitations',1,50],['invitationRecords',4,200],['savedAssessments',2,null],['githubObservations',0,null],['auditEvents',12,null]].map(([key,used,limit])=>({key,used,limit}))});
@@ -42,17 +45,24 @@ def main():
           if(path.includes('/me/organizations'))return Response.json({organizations:[{id:org,name:'Navyix Engineering',role:'OWNER'}],next:null});
           if(mode==='denied')return Response.json({error:{code:'NOT_FOUND',message:'Organization, member or request is unavailable for this account.'}},{status:404});
           if(path.endsWith('/lifecycle/usage'))return Response.json(usage());
-          if(path.includes('/lifecycle/members?'))return Response.json({orgId:org,actorRole:'OWNER',members,next:null});
-          if(path.endsWith('/lifecycle/export'))return Response.json({format:'navyix-organization-export/1',exportedAt:new Date().toISOString(),requestId:key,organization:{id:org,name:'Navyix Engineering',slug:'navyix-eng'},members:members.map(m=>({userId:m.userId,email:m.email,role:m.role,status:m.status})),projects:[{id:id(9),name:'Synthetic'}]});
-          const m=/members\\/([^/]+)\\/(suspend|reactivate|remove)$/.exec(path);
+          if(path.includes('/lifecycle/members?'))return Response.json({orgId:org,actorRole,members:listed(),next:null});
+          if(path.endsWith('/lifecycle/export'))return Response.json({format:'navyix-organization-export/2',exportedAt:new Date().toISOString(),requestId:key,organization:{id:org,name:'Navyix Engineering',slug:'navyix-eng'},members:members.map(m=>({userId:m.userId,email:m.email,role:m.role,status:m.status})),projects:[{id:id(9),name:'Synthetic'}],savedAssessments:[{id:'ASM-001',pad:'x'.repeat(4000000)}],githubObservations:[],invitations:[],deletionRequests:[],erasureRequests:[],auditEvents:[]});
+          const m=/members\\/([^/]+)\\/(suspend|reactivate|remove|restore|transfer-ownership)$/.exec(path);
           if(m){
             if(receipts.has(key))return Response.json(receipts.get(key));
-            const row=members.find(r=>r.userId===m[1]),status={suspend:'suspended',reactivate:'active',remove:'removed'}[m[2]];
-            row.status=status;row.revision++;if(status==='removed')row.changeable=false;
-            const result={orgId:org,userId:row.userId,status,revision:row.revision,requestId:key};receipts.set(key,result);
+            const row=members.find(r=>r.userId===m[1]),status={suspend:'suspended',reactivate:'active',remove:'removed',restore:'active','transfer-ownership':'active'}[m[2]];
+            row.status=status;row.revision++;
+            if(m[2]==='restore')row.role='VIEWER';
+            if(m[2]==='transfer-ownership'){row.role='OWNER';members[0].role='ADMIN';actorRole='ADMIN';}
+            const result={orgId:org,userId:row.userId,status,revision:row.revision,requestId:key,...(m[2]==='restore'?{role:'VIEWER'}:m[2]==='transfer-ownership'?{role:'OWNER',previousOwnerRole:'ADMIN'}:{})};receipts.set(key,result);
             if(lose){lose=false;throw new Error('Simulated lost response after commit');}
             return Response.json(result);
           }
+          const er=/members\\/([^/]+)\\/erasure-requests$/.exec(path);
+          if(er){const row=members.find(r=>r.userId===er[1]);row.revision++;row.erasure={id:id(70),state:'requested',requestedAt:new Date().toISOString()};
+            return Response.json({orgId:org,userId:row.userId,status:'removed',revision:row.revision,erasureRequestId:id(70),state:'requested',requestedAt:row.erasure.requestedAt,requestId:key},{status:201});}
+          if(path.endsWith('/erasure-requests/'+id(70)+'/cancel')){const row=members.find(r=>r.erasure);row.erasure=null;row.revision++;
+            return Response.json({orgId:org,userId:row.userId,erasureRequestId:id(70),state:'cancelled',requestId:key});}
           if(path.endsWith('/deletion-requests')){deletion={id:id(7),requestedAt:new Date().toISOString(),reason:JSON.parse(init.body).reason};return Response.json({orgId:org,deletionRequestId:id(7),state:'requested',requestedAt:deletion.requestedAt,requestId:key},{status:201});}
           if(path.endsWith('/cancel')){deletion=null;return Response.json({orgId:org,deletionRequestId:id(7),state:'cancelled',requestId:key});}
           return Response.json({error:{code:'NOT_FOUND',message:'unknown'}},{status:404});
@@ -83,12 +93,34 @@ def main():
         page.get_by_role('button', name='Remove', exact=True).click()
         page.get_by_role('button', name='Remove member', exact=True).click()
         page.wait_for_function("!app.busy && members[1].status==='removed'")
-        check('removed member is shown as removed with no further controls', page.get_by_text('Removed', exact=True).is_visible() and page.get_by_role('button', name='Reactivate', exact=True).count() == 0)
+        check('removed member offers restore and erasure request, not reactivation', page.get_by_text('Removed', exact=True).is_visible() and page.get_by_role('button', name='Reactivate', exact=True).count() == 0
+              and page.get_by_role('button', name='Restore', exact=True).is_visible() and page.get_by_role('button', name='Request erasure', exact=True).is_visible())
+        page.get_by_role('button', name='Request erasure', exact=True).click()
+        page.get_by_role('dialog').wait_for()
+        check('erasure dialog focuses the reason field and explains nothing is erased now', page.evaluate("app.shadowRoot.activeElement?.id==='erasure-reason'") and page.get_by_text('Nothing is erased now', exact=False).is_visible())
+        page.get_by_role('button', name='Record erasure request', exact=True).click()
+        page.get_by_role('alert').wait_for()
+        check('an empty erasure reason sends nothing', page.evaluate("!calls.some(x=>x.path.includes('erasure-requests'))"))
+        page.get_by_role('button', name='Request erasure', exact=True).click()
+        page.locator('#erasure-reason').fill('Left the company')
+        page.get_by_role('button', name='Record erasure request', exact=True).click()
+        page.get_by_role('button', name='Cancel erasure', exact=True).wait_for()
+        sent = page.evaluate("calls.filter(x=>x.path.includes('erasure-requests')).at(-1)")
+        check('erasure request carries the listed revision and reason; restore is withheld while it is open',
+              json.loads(sent['body']) == {'expectedRevision': 2, 'reason': 'Left the company'} and page.locator('.k-badge', has_text='erasure requested').count() == 1
+              and page.get_by_role('button', name='Restore', exact=True).count() == 0)
+        page.get_by_role('button', name='Cancel erasure', exact=True).click()
+        page.get_by_role('button', name='Restore', exact=True).wait_for()
+        check('cancelling the erasure request brings restore back', page.evaluate("members[1].erasure===null"))
+        page.get_by_role('button', name='Restore', exact=True).click()
+        page.get_by_role('button', name='Restore member', exact=True).click()
+        page.get_by_role('button', name='Make owner', exact=True).wait_for()
+        check('restored member is active again as a viewer with ownership transfer offered', page.evaluate("members[1].status==='active' && members[1].role==='VIEWER'"))
         with page.expect_download() as info:
             page.get_by_role('button', name='Export organization data', exact=True).click()
         saved = out / 'export.json'; info.value.save_as(str(saved))
         doc = json.loads(saved.read_text(encoding='utf-8'))
-        check('export is an actual JSON download of the validated document', doc['format'] == 'navyix-organization-export/1' and info.value.suggested_filename.startswith('navyix-export-navyix-eng-'))
+        check('export above 3.5 MB is an actual JSON download of the validated document', doc['format'] == 'navyix-organization-export/2' and saved.stat().st_size > 3_500_000 and info.value.suggested_filename.startswith('navyix-export-navyix-eng-'))
         page.get_by_label('Reason').fill('Closing the pilot')
         page.get_by_label('Type the organization slug to confirm').fill('navyix-eng')
         page.get_by_role('button', name='Request deletion', exact=True).click()
@@ -108,6 +140,12 @@ def main():
         page.screenshot(path=str(out / 'members-mobile-light.png'), full_page=True)
         page.get_by_role('button', name='Switch to dark theme').click()
         page.set_viewport_size({'width': 1440, 'height': 1000})
+        page.get_by_role('button', name='Make owner', exact=True).click()
+        page.get_by_role('dialog').wait_for()
+        check('ownership transfer confirmation focuses Cancel and warns about losing owner controls', page.evaluate("app.shadowRoot.activeElement?.textContent.trim()==='Cancel'") and page.get_by_text('You become an administrator', exact=False).is_visible())
+        page.get_by_role('button', name='Transfer ownership', exact=True).click()
+        page.get_by_text('Only organization owners can export data or request deletion.', exact=True).wait_for()
+        check('after the transfer the screen shows administrator controls only', page.evaluate("app.client.actorRole==='ADMIN'") and page.get_by_role('button', name='Make owner', exact=True).count() == 0)
         page.evaluate("mode='denied'"); page.get_by_role('button', name='Refresh', exact=True).click()
         page.get_by_role('alert').wait_for()
         check('access denial clears members and usage', page.evaluate('app.client.rows.length===0 && app.client.usage===null'))

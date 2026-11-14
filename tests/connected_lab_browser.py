@@ -8,6 +8,7 @@ Database traces are read with psql inside the disposable container and contain n
 from __future__ import annotations
 import datetime as dt
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -49,6 +50,10 @@ CHECKS: list[tuple[str, str]] = [
     ('lifecycle-foreign-denied', 'G4: Org B owner is denied every org A lifecycle endpoint (members, usage, export, member change, deletion request)'),
     ('usage-screen', 'G4: Usage card shows counts that match PostgreSQL rows'),
     ('export-download', 'G4: Owner export is an actual browser download of org A records only, without invitation token hashes, and is audited'),
+    ('member-restore', 'G4: Owner restores the removed member on the Members screen; the member signs in again and has organization access as VIEWER with no project access; audited'),
+    ('ownership-transfer', 'G4: Owner transfers ownership to the restored member in the UI, the new owner (real sign-in) transfers it back in the UI; exactly one owner throughout; former owner loses owner-only export; audited'),
+    ('member-erasure', 'G4: Owner records an erasure request for the removed member in the UI; the operator script dry-runs then (confirmed) pseudonymises identity and invitation email; existing audit rows unchanged; the old sign-in maps to no account'),
+    ('export-large', 'G4: Owner export above 3.5 MB (paged export) is an actual browser download of org A records only and is audited'),
     ('ai-approval-owner', 'G5: Owner approves project sources on the AI drafts screen (fake provider, region and retention recorded and audited)'),
     ('ai-viewer-denied', 'G5: Viewer cannot create an approval or start a run (server refuses; nothing stored)'),
     ('ai-contributor-run', 'G5: Contributor runs a gap review with the fake adapter through the UI; the draft is labelled, cites only sent records and is audited'),
@@ -75,6 +80,8 @@ def scrub(text: str) -> str:
 def main() -> None:
     cfg = json.loads(sys.stdin.read())
     secrets.extend(u['password'] for u in cfg['users'].values())
+    if cfg.get('operatorDatabaseUrl'):
+        secrets.append(cfg['operatorDatabaseUrl'])
     out: dict = {'checks': [], 'screenshots': [], 'downloads': [], 'traces': {}}
     try:
         Journey(cfg, out).run()
@@ -643,8 +650,8 @@ class Journey:
             after = {'suspend': 'reactivate', 'reactivate': 'suspend'}.get(action)
             if after:
                 expect(owner.locator(f'navyix-members [data-action="{after}"][data-user="{invitee_id}"]')).to_be_visible()
-            else:
-                expect(owner.locator(f'navyix-members [data-user="{invitee_id}"]')).to_have_count(0)
+            else:  # a removed member offers restore (and erasure) instead of suspend/remove
+                expect(owner.locator(f'navyix-members [data-action="restore"][data-user="{invitee_id}"]')).to_be_visible()
             want = {'suspend': 'suspended', 'reactivate': 'active', 'remove': 'removed'}[action]
             assert self.sql(f"SELECT status FROM navyix_lifecycle.member_status WHERE org_id='{a}' AND user_id='{invitee_id}';") == want
 
@@ -734,7 +741,7 @@ class Journey:
             info.value.save_as(str(target))
             doc = json.loads(target.read_text(encoding='utf-8'))
             text = json.dumps(doc)
-            assert doc['format'] == 'navyix-organization-export/1' and doc['organization']['id'] == a, doc.get('organization')
+            assert doc['format'] == 'navyix-organization-export/2' and doc['organization']['id'] == a, doc.get('organization')
             assert any(p['name'] == self.name for p in doc['projects'])
             assert self.cfg['orgB'] not in text and 'Lab Org B' not in text and 'tokenHash' not in text and 'token_hash' not in text
             for code in codes.values():
@@ -744,6 +751,150 @@ class Journey:
             self.out['downloads'].append(target.name)
             return {'bytes': target.stat().st_size, 'projects': len(doc['projects']), 'members': len(doc['members']), 'auditEvents': audited}
         self.check('export-download', export, owner)
+        self.lifecycle_remainders(invitee_id, codes)
+
+    def operator(self, *args, extra_env=None):
+        # The documented operator path: the script itself, an RLS-exempt admin login, explicit confirmations.
+        env = {**os.environ, 'MIGRATION_DATABASE_URL': self.cfg['operatorDatabaseUrl'], **(extra_env or {})}
+        r = subprocess.run(['node', 'scripts/process-member-erasure.mjs', *args], cwd=str(Path(__file__).resolve().parents[1] / 'apps' / 'api'),
+                           env=env, capture_output=True, text=True, timeout=120)
+        if r.returncode:
+            raise RuntimeError('operator script failed: ' + scrub(r.stderr)[-500:])
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def owners(self):
+        return self.sql(f"SELECT count(*) FROM \"Membership\" WHERE \"orgId\"='{self.cfg['orgA']}' AND role='OWNER' AND active;")
+
+    def role(self, user_id):
+        return self.sql(f"SELECT role FROM \"Membership\" WHERE \"orgId\"='{self.cfg['orgA']}' AND \"userId\"='{user_id}';")
+
+    def lifecycle_remainders(self, invitee_id, codes):
+        owner, a = self.owner, self.cfg['orgA']
+        owner_id = self.user_id('ownerA')
+        email = self.cfg['users']['inviteeA']['email']
+        state = {}
+
+        def confirm(page, action, user, label, wait_for=None):
+            page.locator(f'navyix-members [data-action="{action}"][data-user="{user}"]').click()
+            page.get_by_role('button', name=label, exact=True).click()
+            if wait_for:
+                expect(page.locator(wait_for)).to_be_visible()
+
+        def open_members(page):
+            page.goto(self.origin + '/workspace/members')
+            page.wait_for_load_state('networkidle')
+            page.locator('navyix-members #org').select_option(a)
+            expect(page.locator('navyix-members table')).to_be_visible()
+
+        def restore():
+            open_members(owner)
+            confirm(owner, 'restore', invitee_id, 'Restore member', f'navyix-members [data-action="suspend"][data-user="{invitee_id}"]')
+            self.shot(owner, 'member-restored')
+            ctx = self.context()
+            page = self.sign_in(ctx, 'inviteeA')
+            projects = self.api(page, 'GET', f'api/orgs/{a}/projects?limit=50')
+            directory = self.api(page, 'GET', 'api/me/organizations?limit=50')['data']['organizations']
+            ctx.close()
+            assert projects['status'] == 200 and projects['data']['projects'] == [], projects
+            assert [(o['name'], o['role']) for o in directory] == [('Lab Org A', 'VIEWER')], directory
+            trace = json.loads(self.sql(f"""SELECT json_build_object('role',m.role,'active',m.active,
+              'status',(SELECT status FROM navyix_lifecycle.member_status WHERE org_id='{a}' AND user_id='{invitee_id}'),
+              'activeProjectAccess',(SELECT count(*) FROM "ProjectMembership" WHERE "orgId"='{a}' AND "userId"='{invitee_id}' AND active),
+              'restoreAudit',(SELECT count(*) FROM "AuditEvent" WHERE "orgId"='{a}' AND action='organization.member.restore' AND "entityId"='{invitee_id}'))
+              FROM "Membership" m WHERE m."orgId"='{a}' AND m."userId"='{invitee_id}';"""))
+            assert trace == {'role': 'VIEWER', 'active': True, 'status': 'active', 'activeProjectAccess': 0, 'restoreAudit': 1}, trace
+            return trace
+        self.check('member-restore', restore, owner)
+
+        def transfer():
+            confirm(owner, 'transfer-ownership', invitee_id, 'Transfer ownership')
+            expect(owner.get_by_text('Only organization owners can export data or request deletion.', exact=True)).to_be_visible()
+            self.shot(owner, 'ownership-transferred')
+            after_first = {'invitee': self.role(invitee_id), 'formerOwner': self.role(owner_id), 'owners': self.owners()}
+            assert after_first == {'invitee': 'OWNER', 'formerOwner': 'ADMIN', 'owners': '1'}, after_first
+            denied = self.api(owner, 'POST', f'api/orgs/{a}/lifecycle/export', {})
+            assert denied['status'] == 404, denied
+            ctx = self.context()
+            page = self.sign_in(ctx, 'inviteeA')
+            open_members(page)
+            confirm(page, 'transfer-ownership', owner_id, 'Transfer ownership')
+            expect(page.get_by_text('Only organization owners can export data or request deletion.', exact=True)).to_be_visible()
+            self.shot(page, 'ownership-transferred-back')
+            ctx.close()
+            after_back = {'invitee': self.role(invitee_id), 'owner': self.role(owner_id), 'owners': self.owners()}
+            assert after_back == {'invitee': 'ADMIN', 'owner': 'OWNER', 'owners': '1'}, after_back
+            audit = json.loads(self.sql(f"""SELECT json_agg(json_build_object('actor',"actorId",'target',"entityId") ORDER BY "createdAt")
+              FROM "AuditEvent" WHERE "orgId"='{a}' AND action='organization.ownership.transfer';"""))
+            assert audit == [{'actor': owner_id, 'target': invitee_id}, {'actor': invitee_id, 'target': owner_id}], audit
+            open_members(owner)
+            expect(owner.get_by_role('button', name='Export organization data', exact=True)).to_be_visible()
+            return {'afterTransfer': after_first, 'formerOwnerExport': denied['status'], 'afterTransferBack': after_back, 'auditRows': len(audit)}
+        self.check('ownership-transfer', transfer, owner)
+
+        def erasure():
+            confirm(owner, 'remove', invitee_id, 'Remove member', f'navyix-members [data-action="erase"][data-user="{invitee_id}"]')
+            owner.locator(f'navyix-members [data-action="erase"][data-user="{invitee_id}"]').click()
+            owner.locator('#erasure-reason').fill('Lab: member left the organization')
+            owner.get_by_role('button', name='Record erasure request', exact=True).click()
+            expect(owner.locator(f'navyix-members [data-action="cancel-erasure"][data-user="{invitee_id}"]')).to_be_visible()
+            self.shot(owner, 'erasure-requested')
+            request_id = self.sql(f"SELECT id FROM navyix_lifecycle.erasure_request WHERE org_id='{a}' AND user_id='{invitee_id}' AND state='requested';")
+            audit_before = self.sql(f"""SELECT md5(string_agg(id::text||coalesce("actorId",'')||action||"entityId"||metadata::text||"createdAt"::text, ',' ORDER BY id))
+              FROM "AuditEvent" WHERE "orgId"='{a}';""")
+            dry = self.operator('--request', request_id)
+            assert dry['mode'] == 'dry-run' and dry['plan'] == {'identity': 'pseudonymise', 'otherMemberships': 0, 'invitations': 1}, dry
+            assert self.sql(f"SELECT email FROM \"User\" WHERE id='{invitee_id}';") == email, 'dry run must change nothing'
+            done = self.operator('--request', request_id, '--execute', '--confirm-user', invitee_id, '--allow-early', extra_env={'CONFIRM_MEMBER_ERASURE': a})
+            assert done['mode'] == 'executed' and done['erased'] == {'invitations': 1, 'identity': 1, 'request': 1}, done
+            trace = json.loads(self.sql(f"""SELECT json_build_object(
+              'pseudonymEmail',(SELECT email ~ '^erased-[a-f0-9]{{32}}@erased\\.invalid$' FROM "User" WHERE id='{invitee_id}'),
+              'subjectUnlinked',(SELECT "oidcIssuer"='urn:navyix:erased' AND "oidcSubject"=id::text AND NOT active FROM "User" WHERE id='{invitee_id}'),
+              'originalEmailRows',(SELECT count(*) FROM "User" WHERE email='{email}') + (SELECT count(*) FROM navyix_invitations.invitation WHERE email='{email}'),
+              'request',(SELECT state FROM navyix_lifecycle.erasure_request WHERE id='{request_id}'),
+              'auditBefore',(SELECT md5(string_agg(id::text||coalesce("actorId",'')||action||"entityId"||metadata::text||"createdAt"::text, ',' ORDER BY id))
+                FROM "AuditEvent" WHERE "orgId"='{a}' AND action<>'organization.member.erasure.complete'),
+              'completionRows',(SELECT count(*) FROM "AuditEvent" WHERE "orgId"='{a}' AND action='organization.member.erasure.complete' AND "actorId" IS NULL AND "entityId"='{request_id}'));"""))
+            assert trace.pop('auditBefore') == audit_before, 'existing audit rows changed'
+            assert trace == {'pseudonymEmail': True, 'subjectUnlinked': True, 'originalEmailRows': 0, 'request': 'completed', 'completionRows': 1}, trace
+            ctx = self.context()
+            page = self.sign_in(ctx, 'inviteeA')
+            directory = self.api(page, 'GET', 'api/me/organizations?limit=50')
+            projects = self.api(page, 'GET', f'api/orgs/{a}/projects?limit=50')
+            ctx.close()
+            assert not (directory['data'] or {}).get('organizations') and projects['status'] in (401, 403, 404), (directory, projects)
+            open_members(owner)
+            expect(owner.locator('navyix-members .k-badge', has_text='data erased here')).to_be_visible()
+            self.shot(owner, 'member-erased')
+            self.out['traces']['memberErasure'] = {**trace, 'auditRowsUnchanged': True, 'signInAfter': [directory['status'], projects['status']]}
+            return {**trace, 'dryRun': dry['plan'], 'signInAfter': [directory['status'], projects['status']]}
+        self.check('member-erasure', erasure, owner)
+
+        def export_large():
+            seeded = [f'ASM-9{n:02d}' for n in range(5)]
+            values = ','.join(f"""('{a}','{self.project_id}','{sid}','{owner_id}',jsonb_build_object('id','{sid}','projectId','{self.project_id}','advisory',true,'pad',repeat('x',900000)))""" for sid in seeded)
+            self.sql(f'INSERT INTO "WorkflowSnapshot"("orgId","projectId",id,"actorId",data) VALUES {values};')
+            try:
+                with owner.expect_download(timeout=120000) as info:
+                    owner.get_by_role('button', name='Export organization data', exact=True).click()
+                target = self.artifacts / 'organization-export-large.json'
+                info.value.save_as(str(target))
+                size = target.stat().st_size
+                doc = json.loads(target.read_text(encoding='utf-8'))
+                text = json.dumps(doc)
+                assert size > 3_500_000, size
+                assert doc['format'] == 'navyix-organization-export/2' and doc['organization']['id'] == a
+                assert {s['id'] for s in doc['savedAssessments']} >= set(seeded)
+                assert self.cfg['orgB'] not in text and 'Lab Org B' not in text and 'token_hash' not in text and email not in text
+                for code in codes.values():
+                    assert code not in text
+                audited = self.sql(f"SELECT count(*) FROM \"AuditEvent\" WHERE \"orgId\"='{a}' AND action='organization.export';")
+                assert audited == '2', audited
+                self.out['downloads'].append(target.name)
+                return {'bytes': size, 'savedAssessments': len(doc['savedAssessments']), 'exportAuditRows': audited}
+            finally:
+                ids = ','.join(f"'{sid}'" for sid in seeded)
+                self.sql(f'DELETE FROM "WorkflowSnapshot" WHERE "orgId"=\'{a}\' AND id IN ({ids});')
+        self.check('export-large', export_large, owner)
 
     # ---------- G5 approved-source AI (fake adapter only) ----------
     def open_assistant(self, page):
