@@ -97,6 +97,12 @@ install and the Windows zip fallback (plans tested; the downloads were not execu
   against the real served modules with a synthetic API (44 checks). No screen reader and no real device was used, so whether a
   real person finds the tour clear is **not** established.
 
+## Architecture guide and submission documents
+
+- [docs/navyix-architecture.html](docs/navyix-architecture.html) is one self-contained interactive page (open it from disk; no network needed): clickable 2D and 3D architecture, eight interactive diagrams, request-flow stepper, role matrix, use cases, a 41-screen walkthrough, sortable tables, the repository documents rendered, and the status and limits.
+- [docs/submission/Navyix_Technical_Architecture.docx](docs/submission/Navyix_Technical_Architecture.docx) and its [PDF](docs/submission/Navyix_Technical_Architecture.pdf) are the written technical and architecture document (97 pages) for product v0.9.0.
+- Both describe a **locally verified development build**: 0 of 6 delivery gates are production-accepted, no real AI or CI provider was used, and screenshots use synthetic data. They are a snapshot of 14 November 2026; `docs/PROJECT_STATUS.md` is the authoritative current record.
+
 ## Try the actual workflow now
 
 Node.js 22+ is enough; no package download, database or API key is required for the local preview:
