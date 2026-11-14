@@ -117,3 +117,13 @@ models the SQL contract; the real SQL is checked separately by `ai-live.test.mjs
 
 Deferred (G5 part 2 and beyond): durable CI evidence ingestion/reconciliation, artifact/environment
 association, real provider calls, any autonomous action.
+
+## Bring your own key and usage (2026-11-14)
+Organization owners and admins can add their own provider keys on **AI providers** (`/workspace/assistant/providers`). Only owners can approve a key's use on AI drafts: the approval names the key and one exact model. The guardrails above all still apply:
+- an owner approval is required;
+- source access is checked before any context is built;
+- the input limits and daily budgets apply;
+- prompt-injection hardening applies;
+- drafts are never applied automatically.
+
+Every provider call writes a metadata-only usage row. Owners and admins see these rows on **AI usage** (`/workspace/assistant/usage`). Details: `docs/AI_PROVIDERS.md` and `docs/AI_USAGE.md`. Executed evidence: `docs/BYOK_VALIDATION_2026-11-14.md`. No real provider has been called; all adapters were tested against local mock servers.
