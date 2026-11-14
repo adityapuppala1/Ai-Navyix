@@ -30,6 +30,7 @@ SUITES = {
     'assistant_browser': ('assistant_browser.py', [], True),
     'ai_providers_browser': ('ai_providers_browser.py', ['--offline'], True),
     'ai_usage_browser': ('ai_usage_browser.py', ['--offline'], True),
+    'tour_browser': ('tour_browser.py', [], True),
 }
 
 

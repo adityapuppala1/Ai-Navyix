@@ -68,6 +68,19 @@ class NavyixOrganizationPicker extends HTMLElement {
       <div class="list">${this.items()}</div>
       <div class="foot">${kit.button({ label: 'Refresh organizations', variant: 'secondary', size: 'sm', icon: 'refresh', action: 'reload', disabled: this.busy })}${this.directory?.next ? kit.button({ label: 'Next page →', variant: 'secondary', size: 'sm', action: 'next', disabled: this.busy }) : ''}</div>
       <p class="small">Selecting an organization does not change membership or project permissions.</p></section>`;
+    if (!this.ui) this.ui = kit.install(this.shadowRoot, { getTheme: () => (this.dataset.theme === 'light' ? 'light' : 'dark') });
+    if (!this.busy && rows.length && !this.tourHandled) {
+      this.tourHandled = true;
+      setTimeout(() => { if (this.isConnected) this.ui.tourOffer({ pageKey: 'organization-picker', userKey: 'anon', label: 'Organization picker tour', text: 'It explains how to choose an organization. You can restart the workspace tour later from the account menu.', onStart: () => this.startTour() }); }, 700);
+    }
+  }
+  /** Explains only; choosing an organization is still the user's own click. */
+  startTour() {
+    return this.ui.tour({ label: 'Organization picker tour', pageKey: 'organization-picker', userKey: 'anon', steps: [
+      { id: 'list', target: '.list', icon: 'building', title: 'Your organizations', text: 'Each button is an organization where your account has an active membership, with your role in it. Choosing one opens its workspace; it never changes your membership or project permissions.' },
+      { id: 'filter', target: '.filter', icon: 'search', title: 'Filter a long list', text: 'With more than six organizations a filter appears. Type part of a name or a role to narrow the list.' },
+      { id: 'foot', target: '.foot', icon: 'refresh', title: 'Refresh or page on', text: 'Refresh reloads the list from the server. Next page appears when you belong to more organizations than fit on one page.' }
+    ] });
   }
 }
 if (!customElements.get('navyix-organization-picker')) customElements.define('navyix-organization-picker', NavyixOrganizationPicker);

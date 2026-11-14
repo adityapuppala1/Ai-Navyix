@@ -75,7 +75,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             if offline:
                 import re
                 parts = []
-                paths = ["packages/workflow/src/workflow.mjs", "packages/workflow/src/storage.mjs", "apps/web/workbench/ui-kit.mjs",
+                paths = ["packages/workflow/src/workflow.mjs", "packages/workflow/src/storage.mjs", "apps/web/workbench/ui-kit.mjs", "apps/web/workbench/releases.mjs",
                     "tests/fixtures/offline-workspace.mjs", "packages/browser-session/src/client.mjs",
                     "apps/web/workbench/app.mjs", "apps/web/workbench/connected.mjs"]
                 for name in paths:
@@ -122,8 +122,8 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             expect(page.get_by_role("button", name="Explore sample workflow")).to_have_count(0)
             a11y.scan_once(page, 'connected: empty project state', 'connected_workflow')
             page.get_by_role("button", name="Create your first project").click()
-            submit({"name": "Alpha Portal", "goal": "Validate connected design-build-test readiness", "owner": "Platform QA"}, "Save project")
-            expect(page.locator(".breadcrumbs b")).to_have_text("Alpha Portal")
+            submit({"name": "Northwind Customer Portal", "goal": "Validate connected design-build-test readiness", "owner": "Platform QA"}, "Save project")
+            expect(page.locator(".breadcrumbs b")).to_have_text("Northwind Customer Portal")
             checks.append("project creation uses the server-issued identifier and server records")
             page.get_by_role("button", name="+ Add requirement", exact=True).first.click()
             submit({"title": "One-time code", "acceptance": "A code succeeds once; reuse is rejected"})
@@ -314,10 +314,10 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
 
             page.get_by_role("button", name="Switch organization", exact=True).click()
             expect(page.get_by_label("Organization ID")).to_be_visible()
-            assert "Alpha Portal" not in page.locator('navyix-connected-workbench').inner_text()
+            assert "Northwind Customer Portal" not in page.locator('navyix-connected-workbench').inner_text()
             connect(ORG_B)
             expect(page.get_by_role("button", name="Create your first project")).to_be_visible()
-            assert "Alpha Portal" not in page.locator('navyix-connected-workbench').inner_text()
+            assert "Northwind Customer Portal" not in page.locator('navyix-connected-workbench').inner_text()
             checks.append("switching organizations clears all previous project content from the rendered UI")
             assert page.evaluate("window.previewStorageReads") == 0
             if not offline: assert page.evaluate("localStorage.getItem('navyix.local-workbench.v1')") == "LOCAL_PRIVATE_SENTINEL"
@@ -327,7 +327,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             control("revoke", orgId=ORG_A)
             page.get_by_role("button", name="Refresh", exact=True).click()
             expect(page.get_by_role("button", name="Retry connection", exact=True)).to_be_visible()
-            assert "Alpha Portal" not in page.locator('navyix-connected-workbench').inner_text()
+            assert "Northwind Customer Portal" not in page.locator('navyix-connected-workbench').inner_text()
             expect(page.get_by_role("button", name="Switch organization", exact=True)).to_be_visible()
             checks.append("revoked access removes project content and offers organization recovery")
             page.get_by_role("button", name="Switch organization", exact=True).click(); connect(ORG_B)

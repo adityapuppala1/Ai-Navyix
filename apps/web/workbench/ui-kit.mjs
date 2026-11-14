@@ -74,10 +74,58 @@ export const kit = (() => {
   };
   const icon = (name, size = 18, cls = '') => `<svg class="ki${cls ? ' ' + cls : ''}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${P[name] || P.info}</svg>`;
 
+
+  /* ---------- Guided tour: pure helpers (Node-testable) ---------- */
+  /** Role labels for tour wording only. The tour explains; it never grants, implies or bypasses a permission. */
+  const TOUR_ROLES = Object.freeze({ OWNER: 'Owner', ADMIN: 'Admin', CONTRIBUTOR: 'Contributor', REVIEWER: 'Reviewer', VIEWER: 'Viewer' });
+  /** Steps for a role. A step with `roles` is shown only to those roles; `byRole[ROLE]` replaces its text. Unknown role (local preview or role not loaded) = every step. */
+  const tourFilter = (steps, role) => {
+    const r = role ? String(role).toUpperCase() : null;
+    return (steps || []).filter(s => !s.roles || !r || s.roles.includes(r)).map(s => ({ ...s, text: (r && s.byRole?.[r]) || s.text }));
+  };
+  const memoryTour = new Map();
+  /** Remembers, per user and page, that the tour was offered, finished or skipped. Works without storage (memory for this page view). */
+  const tourStore = {
+    off() { try { if (globalThis.__navyixTourOff === true) return true; return globalThis.localStorage?.getItem('navyix.tour.off') === '1'; } catch { return globalThis.__navyixTourOff === true; } },
+    key: (page, user) => `navyix.tour.v1.${String(user || 'anon').toLowerCase()}.${page}`,
+    get(page, user) { const k = tourStore.key(page, user); try { const v = globalThis.localStorage?.getItem(k); if (v != null) return v; } catch { /* storage unavailable */ } return memoryTour.get(k) ?? null; },
+    set(page, user, value) { const k = tourStore.key(page, user); memoryTour.set(k, value); try { globalThis.localStorage?.setItem(k, value); } catch { /* storage unavailable */ } },
+    clear(page, user) { const k = tourStore.key(page, user); memoryTour.delete(k); try { globalThis.localStorage?.removeItem(k); } catch { /* storage unavailable */ } },
+    /** True when the first-visit prompt should appear for this page and user. */
+    shouldOffer(page, user) { return !tourStore.off() && tourStore.get(page, user) == null; }
+  };
+  /** Last release the user opened in "What's new" (version string); drives the dot on the profile button. */
+  const seenStore = {
+    key: 'navyix.whatsnew.seen',
+    get() { try { return globalThis.localStorage?.getItem(seenStore.key) || memoryTour.get(seenStore.key) || null; } catch { return memoryTour.get(seenStore.key) || null; } },
+    set(version) { memoryTour.set(seenStore.key, version); try { globalThis.localStorage?.setItem(seenStore.key, version); } catch { /* storage unavailable */ } }
+  };
+  /** Whole-app tour across pages: the ordered page paths live in sessionStorage for this tab only. */
+  const CHAIN_KEY = 'navyix.tour.chain';
+  const tourChain = {
+    read() { try { const v = JSON.parse(globalThis.sessionStorage?.getItem(CHAIN_KEY) || 'null'); return v && Array.isArray(v.list) ? v : null; } catch { return null; } },
+    write(v) { try { if (v) globalThis.sessionStorage?.setItem(CHAIN_KEY, JSON.stringify(v)); else globalThis.sessionStorage?.removeItem(CHAIN_KEY); } catch { /* optional */ } },
+    start(list) { tourChain.write({ list: [...list], i: 0, t: Date.now() }); },
+    /** { next } when the chain is active and the path is the current page of it; otherwise null. */
+    at(path) { const c = tourChain.read(); if (!c || c.list[c.i] !== path || Date.now() - (c.t || 0) > 600000) return null; return { next: c.list[c.i + 1] || null }; },
+    advance() { const c = tourChain.read(); if (c) tourChain.write({ ...c, i: c.i + 1, t: Date.now() }); },
+    clear() { tourChain.write(null); }
+  };
+  const versionParts = v => String(v || '0').split('.').map(n => parseInt(n, 10) || 0);
+  /** True when `current` is newer than the stored last-seen version (a missing value counts as unseen). */
+  const isNewer = (current, seen) => { if (!seen) return true; const a = versionParts(current), b = versionParts(seen); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return false; };
+
   /* ---------- Static (string) components ---------- */
   const TONES = { good: 'circle-check', bad: 'circle-x', warn: 'alert', info: 'info', neutral: 'minus', brand: 'sparkles' };
   /** Status chip: always carries a text label and an icon, never colour alone. */
   const badge = (text, tone = 'neutral', opts = {}) => `<span class="k-badge pill ${tone}${opts.dot ? ' k-dot' : ''}" data-tone="${esc(tone)}">${opts.icon === false ? '' : icon(TONES[tone] || 'minus', 12)}<span>${esc(text)}</span></span>`;
+  /** Release notes as accessible HTML: one article per version, "Changes" and "Not proven" lists. Newest first, as given. */
+  const releaseNotes = (releases, { current } = {}) => (releases || []).map(r => `<article class="k-release" aria-labelledby="rel-${esc(r.version)}">
+    <header class="k-release-head"><h3 id="rel-${esc(r.version)}">Version ${esc(r.version)}</h3>${r.version === current ? badge('Current', 'brand', { icon: false }) : ''}<time datetime="${esc(r.date)}">${esc(r.date)}</time></header>
+    <p class="k-release-name">${esc(r.name)}</p><p class="k-release-sum">${esc(r.summary)}</p>
+    <h4>What changed</h4><ul>${r.highlights.map(h => `<li>${esc(h)}</li>`).join('')}</ul>
+    <h4>What is not proven</h4><ul class="k-release-limits">${r.limits.map(h => `<li>${esc(h)}</li>`).join('')}</ul></article>`).join('');
+
   const button = ({ label = '', variant = 'secondary', size = 'md', icon: ic, iconEnd, action, id, type = 'button', loading = false, disabled = false, title, extra = '', tip, ariaLabel, cls = '' } = {}) => {
     const iconOnly = !label;
     const a = attrs({ type, id, 'data-action': action, disabled: disabled || loading, 'aria-busy': loading ? 'true' : false, 'aria-label': ariaLabel || (iconOnly ? title : false), title: false, 'data-tip': tip || (iconOnly ? title : false) });
@@ -509,6 +557,113 @@ export const kit = (() => {
       draw(); dlg.showModal(); input.focus();
     };
 
+    /* Guided tour: spotlight on a target plus a popover (bottom sheet at narrow widths). Explains only; the shield blocks clicks on the page. */
+    let tourCtl = null;
+    const tour = ({ steps: source = [], role = null, label = 'Page tour', pageKey, userKey, onEnd, onStep, startAt = 0, doneLabel = 'Done', returnFocus } = {}) => {
+      tourCtl?.close('replaced');
+      const find = s => (s.target ? shadow.querySelector(s.target) : null);
+      const visible = el => Boolean(el) && !el.closest('[hidden]') && el.getClientRects().length > 0;
+      const steps = tourFilter(source, role).filter(s => !s.target || visible(find(s)));
+      if (!steps.length) return null;
+      const returnTo = returnFocus || activeOf(layer), id = nextId('tour');
+      const host = document.createElement('div'); host.className = 'k-tour'; host.dataset.state = 'open';
+      host.innerHTML = `<div class="k-tour-shield" aria-hidden="true"></div><div class="k-tour-spot" aria-hidden="true" hidden></div>
+        <div class="k-tour-pop" role="dialog" aria-label="${esc(label)}" aria-describedby="${id}-d" tabindex="-1">
+          <div class="k-tour-head"><span class="k-tour-ico" aria-hidden="true"></span><span class="k-tour-count"></span></div>
+          <div class="k-tour-bar" aria-hidden="true"><i></i></div>
+          <h2 id="${id}-t" class="k-tour-title"></h2><p id="${id}-d" class="k-tour-text"></p>
+          <footer class="k-tour-foot"><button type="button" class="btn k-btn k-ghost k-sm" data-tour="skip">Skip tour</button><span class="k-tour-gap"></span>
+            <button type="button" class="btn k-btn k-secondary k-md" data-tour="back">Back</button><button type="button" class="btn k-btn k-primary k-md" data-tour="next">Next</button></footer>
+        </div><div class="k-tour-live" role="status" aria-live="polite" aria-atomic="true"></div>`;
+      layer.append(host);
+      const $ = sel => host.querySelector(sel), pop = $('.k-tour-pop'), spot = $('.k-tour-spot'), shield = $('.k-tour-shield'), live = $('.k-tour-live');
+      const backBtn = $('[data-tour=back]'), nextBtn = $('[data-tour=next]'), skipBtn = $('[data-tour=skip]');
+      let i = Math.min(Math.max(0, startAt), steps.length - 1), closed = false;
+      const sheet = () => typeof matchMedia === 'function' && matchMedia('(max-width:600px)').matches;
+      const PAD = 6, GAP = 12, M = 8;
+      const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+      const layout = () => {
+        if (closed) return;
+        const step = steps[i], el = step.target ? find(step) : null, vw = document.documentElement.clientWidth, vh = window.innerHeight, small = sheet();
+        pop.dataset.sheet = String(small);
+        const on = visible(el), r = on ? el.getBoundingClientRect() : null;
+        spot.hidden = !on; shield.dataset.dim = String(!on);
+        if (on) { spot.style.setProperty('left', `${Math.round(r.left - PAD)}px`); spot.style.setProperty('top', `${Math.round(r.top - PAD)}px`); spot.style.setProperty('width', `${Math.round(r.width + PAD * 2)}px`); spot.style.setProperty('height', `${Math.round(r.height + PAD * 2)}px`); }
+        if (small) { pop.style.removeProperty('left'); pop.style.removeProperty('top'); return; }
+        const pw = pop.offsetWidth, ph = pop.offsetHeight; let x, y;
+        if (!on) { x = (vw - pw) / 2; y = (vh - ph) / 2; }
+        else if (r.bottom + GAP + ph <= vh - M) { x = clamp(r.left, M, vw - pw - M); y = r.bottom + GAP; }
+        else if (r.top - GAP - ph >= M) { x = clamp(r.left, M, vw - pw - M); y = r.top - GAP - ph; }
+        else if (r.right + GAP + pw <= vw - M) { x = r.right + GAP; y = clamp(r.top, M, vh - ph - M); }
+        else if (r.left - GAP - pw >= M) { x = r.left - GAP - pw; y = clamp(r.top, M, vh - ph - M); }
+        else { x = vw - pw - M; y = vh - ph - M; }
+        pop.style.setProperty('left', `${Math.round(x)}px`); pop.style.setProperty('top', `${Math.round(y)}px`);
+      };
+      const reveal = step => {
+        const el = step.target ? find(step) : null; if (!visible(el)) return;
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        if (!sheet()) return;
+        const vh = window.innerHeight, room = vh - pop.offsetHeight - GAP * 2, r = el.getBoundingClientRect();
+        if (r.height <= room) { const want = Math.max(M, (room - r.height) / 2); window.scrollBy(0, r.top - want); } else window.scrollBy(0, r.top - M);
+      };
+      let raf = 0; const relayout = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(layout); };
+      const show = dir => {
+        let step = steps[i];
+        onStep?.(step);
+        /* A target that disappeared since the tour started is skipped, never shown as an empty spotlight. */
+        if (step.target && !visible(find(step))) { if (dir >= 0 && i < steps.length - 1) { i++; show(dir); return; } if (dir < 0 && i > 0) { i--; show(dir); return; } }
+        step = steps[i];
+        const last = i === steps.length - 1, n = steps.length;
+        $('.k-tour-count').textContent = `${i + 1} of ${n}`; $('.k-tour-title').textContent = step.title; $('.k-tour-text').textContent = step.text;
+        $('.k-tour-ico').innerHTML = icon(step.icon || 'info', 16);
+        $('.k-tour-bar i').style.setProperty('width', `${Math.round(((i + 1) / n) * 100)}%`);
+        nextBtn.textContent = last ? doneLabel : 'Next'; backBtn.hidden = i === 0; skipBtn.hidden = last && n > 1;
+        if (backBtn.hidden && backBtn.contains(activeOf(host))) nextBtn.focus();
+        live.textContent = `Step ${i + 1} of ${n}: ${step.title}. ${step.text}`;
+        pop.dataset.step = step.id || String(i);
+        reveal(step); layout(); relayout();
+      };
+      const finish = reason => {
+        if (closed) return; closed = true; tourCtl = null; cancelAnimationFrame(raf);
+        document.removeEventListener('keydown', onKey, true); document.removeEventListener('focusin', onFocus, true); window.removeEventListener('resize', relayout); window.removeEventListener('scroll', relayout, true);
+        if (pageKey && (reason === 'done' || reason === 'skip')) tourStore.set(pageKey, userKey, reason === 'done' ? 'done' : 'skipped');
+        host.dataset.state = 'closing'; leave(host, () => host.remove());
+        if (reason !== 'replaced') { try { if (returnTo?.isConnected) returnTo.focus(); } catch { /* element gone */ } }
+        onEnd?.(reason);
+      };
+      const go = dir => { if (dir > 0 && i === steps.length - 1) { finish('done'); return; } const j = i + dir; if (j < 0 || j >= steps.length) return; i = j; show(dir); };
+      function onKey(event) {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish('skip'); return; }
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); go(1); return; }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); go(-1); return; }
+        if (event.key === 'Enter' && event.composedPath()[0] === pop) { event.preventDefault(); go(1); return; }
+        if (event.key === 'Tab') {
+          const items = focusables(pop); if (!items.length) { event.preventDefault(); return; }
+          const cur = items.indexOf(activeOf(host)), first = items[0], lastEl = items[items.length - 1];
+          if (event.shiftKey && cur <= 0) { event.preventDefault(); lastEl.focus(); } else if (!event.shiftKey && (cur === items.length - 1 || cur < 0)) { event.preventDefault(); first.focus(); }
+        }
+      }
+      function onFocus(event) { const path = event.composedPath(); if (!path.includes(pop)) { event.stopPropagation(); (focusables(pop)[0] || pop).focus(); } }
+      host.addEventListener('click', event => { const b = event.target.closest('[data-tour]'); if (!b) return; const a = b.dataset.tour; if (a === 'skip') finish('skip'); else go(a === 'back' ? -1 : 1); });
+      document.addEventListener('keydown', onKey, true); document.addEventListener('focusin', onFocus, true); window.addEventListener('resize', relayout); window.addEventListener('scroll', relayout, true);
+      show(1); pop.focus();
+      tourCtl = { close: finish, el: host, pop, get index() { return i; }, get total() { return steps.length; } };
+      return tourCtl;
+    };
+    /** First-visit prompt: small, non-blocking, never takes focus. Shown at most once per page and user (recorded when shown). */
+    const tourOffer = ({ pageKey, userKey, label = 'Page tour', title = 'New here? Take a quick tour.', text = 'It explains this page in about a minute.', onStart, onDismiss } = {}) => {
+      if (pageKey && !tourStore.shouldOffer(pageKey, userKey)) return null;
+      if (pageKey) tourStore.set(pageKey, userKey, 'offered');
+      const el = document.createElement('section'); el.className = 'k-tour-offer'; el.setAttribute('role', 'status'); el.setAttribute('aria-label', label);
+      el.innerHTML = `${icon('flag', 18, 'k-tour-offer-ico')}<div class="k-tour-offer-text"><strong>${esc(title)}</strong><p>${esc(text)}</p></div>
+        <div class="k-tour-offer-actions"><button type="button" class="btn k-btn k-ghost k-sm" data-offer="no">Not now</button><button type="button" class="btn k-btn k-secondary k-sm" data-offer="yes">Show me around</button></div>`;
+      layer.append(el);
+      const close = () => leave(el, () => el.remove());
+      el.addEventListener('click', event => { const b = event.target.closest('[data-offer]'); if (!b) return; close(); if (b.dataset.offer === 'yes') onStart?.(); else { if (pageKey) tourStore.set(pageKey, userKey, 'skipped'); onDismiss?.(); } });
+      el.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); if (pageKey) tourStore.set(pageKey, userKey, 'skipped'); onDismiss?.(); } });
+      return { close, el };
+    };
+
     /* Count-up and reveal helpers, run after every render. */
     const enhance = root => {
       if (!reducedMotion() && layer.dataset.motion !== 'reduced') root.querySelectorAll('[data-count]').forEach(el => {
@@ -520,10 +675,10 @@ export const kit = (() => {
     };
 
     return {
-      layer, syncTheme, toast, toastHistory, openDialog, confirm, drawer, popover, menu, palette, enhance, hideTip,
+      layer, syncTheme, toast, toastHistory, openDialog, confirm, drawer, popover, menu, palette, tour, tourOffer, enhance, hideTip,
       destroy() { cleanups.forEach(fn => fn()); layer.remove(); }
     };
   };
 
-  return Object.freeze({ esc, humanize, cx, attrs, icon, icons: Object.keys(P), badge, button, card, alert: alertBox, emptyState, progress, gauge, skeleton, avatar, kbd, breadcrumb, field, select, checkbox, toggle, dateField, tabs, accordion, createTable, tableModel, scoreItem, rankItems, monthMatrix, isoDate, parseIso, install, prefs, reducedMotion });
+  return Object.freeze({ tourChain, releaseNotes, TOUR_ROLES, tourFilter, tourStore, seenStore, isNewer, esc, humanize, cx, attrs, icon, icons: Object.keys(P), badge, button, card, alert: alertBox, emptyState, progress, gauge, skeleton, avatar, kbd, breadcrumb, field, select, checkbox, toggle, dateField, tabs, accordion, createTable, tableModel, scoreItem, rankItems, monthMatrix, isoDate, parseIso, install, prefs, reducedMotion });
 })();

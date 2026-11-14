@@ -4,38 +4,98 @@ Navyix connects requirements, design decisions, builds, test evidence and explai
 assessments. It includes a **working local workflow** and an **opt-in server-side workflow implementation**
 inside the existing Next.js/NestJS/PostgreSQL foundation. It is **not a production-ready multi-tenant SaaS**.
 
-## One-click local run (Windows, macOS, Linux)
+## One-click install and run (Windows, macOS, Linux)
 
-Prerequisite: Node.js 22.16+ (on Windows `setup.cmd` tries `winget` if Node is missing). Everything else is
-checked and installed for you.
+Start from a fresh machine: you do **not** need Node.js first. The installer detects your system, shows what it is about to
+install and from where, asks once, installs what is missing, then sets up and starts Navyix.
+
+| OS | One click | Check first, change nothing |
+| --- | --- | --- |
+| Windows 10/11 | double-click `install.cmd` (or run it in a terminal) | `install.cmd --dry-run` |
+| macOS | `sh install.sh` | `sh install.sh --dry-run` |
+| Linux, including WSL | `sh install.sh` | `sh install.sh --dry-run` |
+
+(`sh` is used so it works even when your checkout did not keep the executable bit.) Options (all three entry points): `--yes` unattended, `--dry-run` print the plan only, `--no-start` set up without starting,
+`--user-local` use the official Node.js download in `.navyix/runtime` (no package manager, no admin rights).
+
+What it installs and where it comes from:
+
+- **Node.js** (the version in `package.json` `engines`, currently 22.16 or newer): Windows `winget` (OpenJS.NodeJS.LTS); macOS
+  Homebrew (`brew install node`); Linux `apt`, `dnf`, `pacman` or `zypper` when the distribution's Node is new enough and you
+  have root or sudo. Otherwise (no package manager, no admin rights, or an old distribution Node) it downloads the official
+  Node 22 build from nodejs.org, **verifies its SHA-256 against the published `SHASUMS256.txt`**, and unpacks it into
+  `.navyix/runtime/node` inside this checkout. `navyix.sh`, `setup.cmd`, `start.cmd` and `stop.cmd` find that copy
+  automatically. The tarball's GPG signature is not checked.
+- **pnpm**: through corepack, pinned to the version in `package.json`, during setup. Nothing is installed globally with npm.
+- **Docker** is only detected and reported. The app does not need it; the acceptance labs and a local database do. It is never
+  installed or started by these scripts, and they never touch containers or ports of other projects.
+- No secrets or default credentials are written. `.env` is copied from `.env.example` (local development values only).
+
+Exit codes: `0` ok, `1` a step failed, `2` bad option, `3` unsupported OS or CPU, `4` consent needed (non-interactive without
+`--yes`), `5` checksum mismatch (nothing installed), `6` a required tool is missing. Running it again is safe: it reports
+"nothing to install" and continues.
+
+### Day to day
 
 | Action | Windows | macOS / Linux | Any OS |
 | --- | --- | --- | --- |
 | Install prerequisites + dependencies | `setup.cmd` | `./navyix.sh setup` | `node scripts/navyix.mjs setup` |
 | Start web + API | `start.cmd` | `./navyix.sh start` | `node scripts/navyix.mjs start` |
 | Stop | `stop.cmd` | `./navyix.sh stop` | `node scripts/navyix.mjs stop` |
-| Status / restart / diagnostics | | `./navyix.sh status` | `node scripts/navyix.mjs status\|restart\|doctor` |
+| Status / restart | | `./navyix.sh status` | `node scripts/navyix.mjs status\|restart` |
+| Diagnose and fix | | `./navyix.sh doctor` | `node scripts/navyix.mjs doctor` (`--check` changes nothing) |
 
 (`pnpm app:setup`, `app:start`, `app:stop` and `app:status` are equivalent shortcuts.)
 
 - **Setup** checks Node, provisions pnpm (corepack, then `npx`; it never installs anything globally), checks registry reachability,
-  creates `.env` from `.env.example` (local development values only), installs dependencies, generates the Prisma
-  client and syncs the workbench assets. A failed install is retried automatically: frozen/normal install, then
-  lockfile refresh, then `pnpm store prune`, then a clean `node_modules` force install.
-- **Start** runs the Next.js web app (preferred port 3000) and the NestJS API (preferred port 4000) as **one
-  instance per checkout**. A second `start` reports the running instance instead of launching another; a lock
-  prevents two simultaneous starts. If a preferred port is taken (IPv4, any-address or IPv6), the next free port
-  is chosen and printed. If startup fails it inspects the logs and retries with a fix: new ports, reinstall
-  for missing modules, or Prisma regeneration.
-- **Stop** terminates the whole process tree for both services. Runtime state, PIDs and logs live in
-  `.navyix/` (git-ignored); logs are in `.navyix/logs/`.
-- The default API mode (`NAVYIX_API_ENABLED` unset) needs **no database**. `doctor` checks the database
-  port only if you enable the API. The launcher never migrates a database, creates a branch, dispatches CI or deploys.
+  creates `.env` from `.env.example`, installs dependencies, generates the Prisma client and syncs the workbench assets. A failed
+  install is retried automatically: frozen/normal install, lockfile refresh, `pnpm store prune`, then a clean `node_modules` force install.
+- **Start** runs the Next.js web app (preferred port 3000) and the NestJS API (preferred port 4000) as **one instance per checkout**.
+  A second `start` reports the running instance; a lock prevents two simultaneous starts. If a preferred port is taken, the next free
+  port is chosen and printed. If startup fails it inspects the logs and retries with a fix: new ports, reinstall for missing modules,
+  or Prisma regeneration.
+- **Stop** terminates the process tree of both services. State, PIDs and logs live in `.navyix/` (git-ignored).
+- **Doctor** diagnoses and fixes what is safe: a missing `.env` (copied from the example), a stale production build in
+  `apps/web/.next` that would break the dev server, a missing Prisma client, out-of-date workbench assets, stale state and lock
+  files. A busy port is reported and left alone (Navyix will use the next free port; it never stops another program). Anything
+  it cannot fix is listed with the exact next command, and the exit code is 1 while something still needs you.
+- The default API mode (`NAVYIX_API_ENABLED` unset) needs **no database**. The launcher never migrates a database, creates a branch,
+  dispatches CI or deploys.
 
-Measured on a Windows machine (Node 24, pnpm 9.15.9): setup, start, a refused second start, port fallback
-(3000 was occupied, web moved to 3001), HTTP 200 on `/` and `/workspace`, `/v1/health` returning `ok`, and a
-clean stop. `node scripts/test-workspace.mjs`: 1059 passed, 0 failed, 8 skipped (integration gates that need a
-real database/IdP). The macOS/Linux wrapper and the winget Node install path are untested.
+### What was actually run
+
+| Where | What | Result |
+| --- | --- | --- |
+| Windows 11, Node 24 (this developer machine) | `install.cmd --dry-run` and `install.cmd --yes --no-start` (real runs, Node already present, so the install step was skipped), setup/start/stop/doctor | plan printed, nothing changed; doctor found and reported a stale `.next` and port 3000 held by another project (left alone) |
+| Ubuntu 24.04 container (root, apt, no curl, no Node) | `install.sh --yes` end to end | installed curl with apt, downloaded Node 22 with a **verified checksum**, ran setup, started web and API: `/workspace` HTTP 200, `/v1/health` ok, then stop, then a second run reported "nothing to install" |
+| Injected platform data (unit tests, `scripts/test/install-plan.test.mjs`) | the plan for Ubuntu/Debian, Fedora, Arch, openSUSE, Alpine-like (no package manager), no root, arm64, WSL, macOS with and without Homebrew, Windows with and without winget, unsupported CPU/OS, missing consent | plans and exit codes as documented |
+
+**Not run:** macOS (cannot be run on this machine; its Homebrew and tarball paths are unit-tested plan logic only), Linux
+`dnf`, `pacman` and `zypper` installs (plans are unit-tested, the package commands were never executed), the Windows `winget`
+install and the Windows zip fallback (plans tested; the downloads were not executed), Windows ARM64, Apple Silicon.
+
+## Onboarding tour, What's new and versions
+
+- **Tour.** The first time you open a page, a small prompt (not a pop-up you must answer) offers a one-minute tour. It explains
+  what the page or tab is and how to use it, step by step, with a spotlight on the element, a step counter ("3 of 8"), Back, Next,
+  Skip and Done. Escape closes it; arrow keys move; Tab stays inside the popover; focus returns to where you were. At 360 px it is a
+  bottom sheet. It honours reduced motion. Wording follows your role where the screen knows it (an Owner sees the approval and
+  member steps, a Viewer is told what they can read and that changes need a Contributor); on the local workbench, which has no
+  roles, it is the full tour and says it is a local preview. **The tour only explains. It never grants, implies or bypasses a
+  permission; the server decides access.** Completion or skipping is remembered per page and user in the browser (localStorage,
+  with a safe fallback when storage is blocked).
+- **Restart any time:** profile menu in the top bar, then **Restart tour** (this page) or **Tour of the whole app** (every enabled
+  page, one after another). On the local workbench the same items are in the account menu and **Restart tour** is in the command
+  palette (Ctrl or Cmd + K).
+- **What's new:** profile menu, then **What's new** shows the release notes for every version, each with a "What is not proven" list.
+  A dot appears on the profile button while there is a version you have not opened.
+- **Versions.** The single source is `apps/web/workbench/releases.mjs`. `node scripts/release-notes.mjs` regenerates
+  `CHANGELOG.md` and `docs/releases/v<version>.md` from it (`--check` fails when they drift; a test does the same). The root and
+  every workspace `package.json` carry the current version, **0.9.0**. Versions below 1.0.0 are pre-release: no delivery gate
+  is accepted for production. No git tags are created.
+- **What was checked:** the tour, profile menu and What's new are covered by `tests/tour_browser.py` on Chromium, Firefox and WebKit
+  against the real served modules with a synthetic API (44 checks). No screen reader and no real device was used, so whether a
+  real person finds the tour clear is **not** established.
 
 ## Try the actual workflow now
 

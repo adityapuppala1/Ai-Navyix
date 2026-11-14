@@ -13,7 +13,7 @@ const DRAFT_LABEL = 'AI draft – not executed evidence. Nothing is applied auto
 /** Approved-source AI drafts. Every authority, approval, source and budget decision is made by the server. */
 class NavyixAssistant extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'assistant'; this.screenLabel = 'AI drafts'; this.screenSheet = 'assistant.css';
+    super(); this.screenKey = 'assistant'; this.screenLabel = 'AI drafts'; this.screenSheet = 'assistant.css'; this.screenIntro = 'AI drafts proposes gap reviews and assessment explanations, built only from records an Owner approved. Every result is a draft you accept, edit or reject; nothing is applied automatically.';
     this.phase = 'loading'; this.error = ''; this.busy = false; this.orgs = []; this.purpose = 'gap_review'; this.editing = null; this.prefill = null; this.initialization = 0;
     this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new AiClient(this.api); this.admin = new AiAdminClient(this.api);
     this.credentials = []; this.binding = 'env'; this.deepLink = /^#run=([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(location.hash || '');
@@ -245,6 +245,15 @@ class NavyixAssistant extends NavyixScreen {
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to use AI drafts', 'You need membership in an organization and access to a project.');
     this.paint(`${this.hero('WORKSPACE / AI DRAFTS', 'Approved-source AI drafts.', 'Gap reviews and assessment explanations built only from records an owner approved. Every result is a draft for a person to accept, edit or reject.', 'Never applied automatically.', c.project ? kit.button({ label: 'Run review', variant: 'primary', type: 'submit', icon: 'sparkles', disabled: disabled || c.projectRole === 'VIEWER' || !c.approvals.some(a => a.state === 'active' && a.purposes.includes(this.purpose)), extra: 'form="run-form"' }) : '')}${kit.alert({ tone: 'info', role: 'note', body: esc(DRAFT_LABEL) })}${failure}${retry}${body}`);
+  }
+  tourSteps() {
+    return [
+      { id: 'status', target: '[aria-labelledby="ai-status"]', icon: 'gauge', title: 'Provider and budget', text: 'Which provider and model will answer, and how much of the daily budget is used. If it says fake provider, drafts come from a test adapter, not a real language model.' },
+      { id: 'approvals', target: '[aria-labelledby="approvals-title"]', icon: 'shield', title: 'Source approvals', text: 'An approval names which project records an AI run may read, with provider, model, region and retention. Without an active approval nobody can run a draft.', byRole: { VIEWER: 'You can read the approvals for this project. Only an organization Owner creates or revokes them; ask an Owner if a source should be approved.', CONTRIBUTOR: 'You can read the approvals for this project. Only an organization Owner creates or revokes them; ask an Owner if a source should be approved.', REVIEWER: 'You can read the approvals for this project. Only an organization Owner creates or revokes them; ask an Owner if a source should be approved.', ADMIN: 'You can read the approvals for this project. Only an organization Owner creates or revokes them.' } },
+      { id: 'approve', target: '#approval-form', icon: 'check', roles: ['OWNER'], title: 'Approve sources', text: 'As an Owner you choose the purposes, source types, provider, model, region and retention, then save. Approve the smallest set that is needed; you can revoke it later.' },
+      { id: 'run', target: '[aria-labelledby="run-title"]', icon: 'sparkles', title: 'Request a draft', text: 'Choose a purpose and run it. If Run review is disabled, your role, the approval or the budget does not allow it right now. Viewers can read results but changes to project records need a Contributor.', byRole: { VIEWER: 'Viewers can read AI results but cannot change project records; saving anything from a draft needs a Contributor. If Run review is disabled, your role or the approval does not allow it.' } },
+      { id: 'runs', target: '[aria-labelledby="runs-title"]', icon: 'history', title: 'Recent runs', text: 'Each run with its status. Open one to read the draft, see its citations, and decide per suggestion to accept, edit or reject. A decision records only that decision.' }
+    ];
   }
 }
 if (!customElements.get('navyix-assistant')) customElements.define('navyix-assistant', NavyixAssistant);

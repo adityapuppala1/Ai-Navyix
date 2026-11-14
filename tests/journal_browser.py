@@ -12,7 +12,7 @@ parser.add_argument('--artifacts', default=str(ROOT/'test-results/journal'))
 parser.add_argument('--browser', default=None)
 args = parser.parse_args()
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-parts=[bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/journal-client.mjs','apps/web/workbench/journal.mjs'])]
+parts=[bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/journal-client.mjs','apps/web/workbench/journal.mjs'])]
 fixture=r'''
 if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}});
 const org='7c1f3a52-9e0b-4d86-a4c1-2b8e5f60d913',project='3e9a41d7-05c2-4b18-9f3e-c7a1d86b2e40',id='b82d6e19-4f73-4a0c-8d25-1e9f7c3a5b68';

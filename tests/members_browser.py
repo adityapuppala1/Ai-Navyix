@@ -67,7 +67,7 @@ def main():
           if(path.endsWith('/cancel')){deletion=null;return Response.json({orgId:org,deletionRequestId:id(7),state:'cancelled',requestId:key});}
           return Response.json({error:{code:'NOT_FOUND',message:'unknown'}},{status:404});
         };''')
-        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs', 'packages/browser-session/src/lifecycle-client.mjs', 'apps/web/workbench/members.mjs']))
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs', 'packages/browser-session/src/lifecycle-client.mjs', 'apps/web/workbench/members.mjs']))
         page.evaluate("()=>{window.app=document.createElement('navyix-members');document.body.append(app);}")
         inject_css(page, 'navyix-members', 'ui-kit.css', 'screen.css', 'members.css')
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('org'))

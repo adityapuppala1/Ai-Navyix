@@ -6,7 +6,8 @@ function installOfflineTransport() {
   // Opaque-origin component tests lack randomUUID. This deterministic fixture is NOT production crypto.
   if (!crypto.randomUUID) Object.defineProperty(crypto,'randomUUID',{value:()=>`11111111-1111-4111-8111-${String(++serial).padStart(12,'0')}`});
   window.previewStorageReads=0;
-  Object.defineProperty(window,'localStorage',{get(){window.previewStorageReads++;throw new Error('Connected UI must not touch preview storage.');}});
+  // The connected UI must never touch the local-preview workspace key. Other keys (tour progress, what's-new version) are interface state and allowed.
+  for(const method of ['getItem','setItem','removeItem']){const original=Storage.prototype[method];Storage.prototype[method]=function(key,...rest){if(key==='navyix.local-workbench.v1'){window.previewStorageReads++;throw new Error('Connected UI must not touch preview storage.');}return original.call(this,key,...rest);};}
   const response=(value,status=200)=>Response.json(value,{status});
   const fail=(status,code,message)=>response({error:{code,message}},status);
   window.fetch=async(path,init={})=>{

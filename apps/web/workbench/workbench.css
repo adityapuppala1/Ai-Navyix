@@ -185,3 +185,7 @@ footer{display:flex;align-items:center;gap:var(--k-space-5);flex-wrap:wrap;paddi
 @media(max-width:560px){.metrics{grid-template-columns:1fr 1fr;gap:var(--k-space-3)}.metric{padding:var(--k-space-4)}.metric>strong{font-size:var(--k-fs-stat)}.welcome-steps{grid-template-columns:1fr}.stage-grid{grid-template-columns:1fr}.stage-card{border-right:0!important;border-bottom:1px solid var(--k-line)}.top-actions .btn:not(.k-icon-only){padding-inline:var(--k-space-2)}.k-toasts{right:8px;left:8px;width:auto;bottom:8px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){.nav-item.active{outline:2px solid Highlight}}
+
+/* New-release dot on the account button */
+.btn[data-new=true]{position:relative}
+.btn[data-new=true]::after{content:"";position:absolute;top:var(--k-space-1);right:var(--k-space-1);width:var(--k-space-2);height:var(--k-space-2);border-radius:50%;background:var(--k-accent);box-shadow:0 0 0 var(--k-space-0) var(--k-bg)}

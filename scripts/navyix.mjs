@@ -3,7 +3,7 @@
 // Zero dependencies (Node 22.16+). Runs ONE instance of the app (web + api) per checkout.
 // It never creates branches, dispatches CI, migrates a database or deploys.
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { get as httpGet } from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -170,7 +170,7 @@ function generatePrisma() {
   return false;
 }
 
-function doctor() {
+function checkDatabase() {
   step('Checking optional database (only needed when NAVYIX_API_ENABLED=true)');
   const env = { ...loadEnv(), ...process.env };
   if (env.NAVYIX_API_ENABLED !== 'true') return ok('API runs in default disabled mode: no database needed');
@@ -182,6 +182,100 @@ function doctor() {
     sock.on('error', () => warn(`database not reachable at ${u.hostname}:${port}; start it (docker compose up -d db).`));
     sock.on('timeout', () => { warn('database check timed out'); sock.destroy(); });
   } catch { warn('DATABASE_URL missing or invalid in .env'); }
+}
+
+// ---------- doctor: diagnose, fix what is safe, say exactly what is left ----------
+// Safe fixes only: regenerable files (.env from .env.example, generated assets, Prisma client, stale dev build output,
+// stale state and lock files). It never kills another program, never touches containers or other projects' ports,
+// never installs anything globally and never writes secrets.
+const prismaReady = () => run(`node -e "const {PrismaClient}=require('@prisma/client');new PrismaClient({datasources:{db:{url:'postgresql://doctor:doctor@127.0.0.1:1/doctor'}}})"`, { cwd: path.join(ROOT, 'apps/api'), quiet: true }).code === 0;
+const newestMtime = dir => { let t = 0; try { for (const f of readdirSync(dir)) { if (/\.(mjs|css|html)$/.test(f)) t = Math.max(t, statSync(path.join(dir, f)).mtimeMs); } } catch { /* missing */ } return t; };
+const assetsFresh = () => {
+  const pub = path.join(ROOT, 'apps/web/public/workbench');
+  return existsSync(path.join(pub, 'releases.mjs')) && existsSync(path.join(pub, 'ui-kit.mjs')) && newestMtime(pub) >= newestMtime(path.join(ROOT, 'apps/web/workbench')) - 2000;
+};
+const bareVersion = out => out.split(/\r?\n/).map(l => l.trim()).find(l => /^\d+\.\d+\.\d+/.test(l));
+async function diagnose({ fix = true } = {}) {
+  const results = [];
+  const add = (status, name, detail, next) => {
+    results.push({ status, name, detail, next });
+    const tag = { ok: '[ok]   ', fixed: '[fixed]', info: '[info] ', problem: '[FAIL] ' }[status];
+    (status === 'problem' ? console.error : console.log)(`  ${tag} ${name}${detail ? `: ${detail}` : ''}${next ? `\n           next: ${next}` : ''}`);
+  };
+  const installer = WIN ? 'install.cmd' : './install.sh';
+
+  step('Node.js and pnpm');
+  if (versionAtLeast(process.version, MIN_NODE)) add('ok', 'Node.js', process.version);
+  else add('problem', 'Node.js', `${process.version} is older than ${MIN_NODE.join('.')}`, `${installer}   (installs a supported Node, then sets up and starts Navyix)`);
+  const first = run('pnpm --version', { quiet: true }), firstVersion = bareVersion(first.out);
+  if (first.code === 0 && firstVersion) { PNPM = 'pnpm'; add('ok', 'pnpm', firstVersion); }
+  else if (fix) {
+    run(`corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate`, { quiet: true });
+    const again = run('pnpm --version', { quiet: true }), v = bareVersion(again.out);
+    if (again.code === 0 && v) { PNPM = 'pnpm'; add('fixed', 'pnpm', `enabled ${v} through corepack`); }
+    else add('problem', 'pnpm', 'not usable and corepack could not provide it', `corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate   (or run ${installer})`);
+  } else add('problem', 'pnpm', 'not usable', `corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate`);
+
+  step('Configuration and files');
+  const envFile = path.join(ROOT, '.env');
+  if (existsSync(envFile)) add('ok', '.env', 'present');
+  else if (existsSync(path.join(ROOT, '.env.example'))) {
+    if (fix) { copyFileSync(path.join(ROOT, '.env.example'), envFile); add('fixed', '.env', 'created from .env.example (local development values, no secrets)'); }
+    else add('problem', '.env', 'missing', 'node scripts/navyix.mjs doctor');
+  } else add('problem', '.env', 'missing and .env.example is missing too', 'git checkout -- .env.example   (restore the example file), then rerun doctor');
+
+  if (depsReady()) add('ok', 'dependencies', 'installed');
+  else add('problem', 'dependencies', 'not installed or incomplete', 'node scripts/navyix.mjs setup');
+
+  if (depsReady()) {
+    if (prismaReady()) add('ok', 'Prisma client', 'generated');
+    else if (fix) {
+      const g = run(`${PNPM} --filter @navyix/api db:generate`, { quiet: true });
+      if (g.code === 0 && prismaReady()) add('fixed', 'Prisma client', 'generated');
+      else add('problem', 'Prisma client', 'could not be generated', `${PNPM} --filter @navyix/api db:generate`);
+    } else add('problem', 'Prisma client', 'not generated', `${PNPM} --filter @navyix/api db:generate`);
+  }
+
+  if (assetsFresh()) add('ok', 'workbench assets', 'in sync with apps/web/workbench');
+  else if (fix) {
+    const s = run('node scripts/sync-workbench.mjs', { quiet: true });
+    if (s.code === 0) add('fixed', 'workbench assets', 'synchronised from the canonical sources'); else add('problem', 'workbench assets', 'sync failed', 'node scripts/sync-workbench.mjs');
+  } else add('problem', 'workbench assets', 'out of date', 'node scripts/sync-workbench.mjs');
+
+  step('Running state and ports');
+  const state = readState(), live = runningState();
+  if (state && !live) add('fixed', 'state file', 'removed a stale state file (its processes had exited)');
+  if (existsSync(LOCK)) {
+    const other = Number(readFileSync(LOCK, 'utf8') || 0);
+    if (other && alive(other)) add('info', 'start lock', `a start is in progress (pid ${other})`);
+    else { rmSync(LOCK, { force: true }); add('fixed', 'start lock', 'removed a stale start lock'); }
+  }
+  const buildId = path.join(ROOT, 'apps/web/.next/BUILD_ID');
+  if (existsSync(buildId) && !live) {
+    if (fix) { rmSync(path.join(ROOT, 'apps/web/.next'), { recursive: true, force: true }); add('fixed', 'production build output', 'removed apps/web/.next (a production build makes the dev server answer HTTP 500); pnpm build recreates it'); }
+    else add('problem', 'production build output', 'apps/web/.next holds a production build, which breaks the dev server', WIN ? 'rmdir /s /q apps\\web\\.next' : 'rm -rf apps/web/.next');
+  } else add('ok', 'dev build output', existsSync(buildId) ? 'a production build exists and Navyix is running' : 'no stale production build');
+  if (live) add('ok', 'services', `running: ${live.services.map(s => `${s.name} on ${s.port}`).join(', ')}`);
+  else {
+    const env = loadEnv(), want = { web: Number(env.WEB_PORT || DEFAULTS.web), api: Number(env.API_PORT || DEFAULTS.api) };
+    for (const [name, port] of Object.entries(want)) {
+      if (await isFree(port)) add('ok', `${name} port ${port}`, 'free');
+      else {
+        const alt = await pickPort(port + 1, Object.values(want));
+        add('info', `${name} port ${port}`, `busy (another program holds it; it is left alone). Navyix will use ${alt} instead`, WIN ? `netstat -ano | findstr :${port}   (only to see who holds it)` : `lsof -i :${port}   (only to see who holds it)`);
+      }
+    }
+  }
+
+  step('Optional tools');
+  const docker = run('docker --version', { quiet: true });
+  add('info', 'Docker', docker.code === 0 ? `${docker.out.split(/\r?\n/)[0]} (only the acceptance labs and a local database need it; Navyix never touches containers it did not start)` : 'not installed (optional: only the acceptance labs and a local database need it)');
+  checkDatabase();
+
+  const problems = results.filter(r => r.status === 'problem'), fixed = results.filter(r => r.status === 'fixed');
+  say(`\nDoctor summary: ${results.filter(r => r.status === 'ok').length} ok, ${fixed.length} fixed, ${problems.length} need you.`);
+  if (problems.length) { say('Needs you:'); for (const p of problems) say(`  - ${p.name}: ${p.detail}${p.next ? `\n      run: ${p.next}` : ''}`); }
+  return { results, code: problems.length ? 1 : 0 };
 }
 
 async function setup() {
@@ -197,7 +291,7 @@ async function setup() {
   generatePrisma();
   const sync = run('node scripts/sync-workbench.mjs', { quiet: true });
   sync.code === 0 ? ok('workbench assets synced') : warn(`workbench sync failed: ${sync.out.slice(-200)}`);
-  doctor();
+  checkDatabase();
   say(`\nSetup complete. Start with: ${WIN ? 'start.cmd' : './navyix.sh start'}  (or: node scripts/navyix.mjs start)`);
   return 0;
 }
@@ -317,9 +411,9 @@ const table = {
   stop: async () => stop(),
   restart: async () => { stop(); await sleep(1500); return start(); },
   status: async () => printStatus(),
-  doctor: async () => { checkNode(); ensurePnpm(); await checkRegistry(); doctor(); return 0; }
+  doctor: async () => (await diagnose({ fix: !process.argv.includes('--check') })).code
 };
-if (!table[cmd]) { say('Usage: node scripts/navyix.mjs <setup|start|stop|restart|status|doctor>'); process.exit(cmd === 'help' ? 0 : 2); }
+if (!table[cmd]) { say('Usage: node scripts/navyix.mjs <setup|start|stop|restart|status|doctor [--check]>'); process.exit(cmd === 'help' ? 0 : 2); }
 if (['start', 'restart'].includes(cmd)) {
   if (!versionAtLeast(process.version, MIN_NODE)) { fail(`Node >= ${MIN_NODE.join('.')} required.`); process.exit(1); }
   if (!ensurePnpm()) process.exit(1);

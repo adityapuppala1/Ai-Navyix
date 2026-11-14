@@ -14,7 +14,7 @@ parser.add_argument('--browser', default=None)
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-sources = [bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/evidence-client.mjs','packages/browser-session/src/ci-client.mjs','apps/web/workbench/evidence.mjs'])]
+sources = [bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/evidence-client.mjs','packages/browser-session/src/ci-client.mjs','apps/web/workbench/evidence.mjs'])]
 fixture = r'''
 window.calls=[];window.mode='success';window.delay=false;window.__channels=[];
 window.BroadcastChannel=class {constructor(name){this.name=name;window.__channels.push(this)} close(){} postMessage(){}};

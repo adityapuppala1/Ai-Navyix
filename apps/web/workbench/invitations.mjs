@@ -8,7 +8,7 @@ const pick = ({ label, id, name, options, value, disabled = false }) => `<div cl
 const fmt = value => new Date(value).toLocaleString();
 class NavyixInvitations extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'invitations'; this.screenLabel = 'Invitations'; this.screenSheet = 'invitations.css'; this.dialogOpen = false; this.orgs = []; this.phase = 'loading'; this.error = ''; this.notice = ''; this.busy = false; this.draft = { email: '', role: 'VIEWER', hours: 24 };
+    super(); this.screenKey = 'invitations'; this.screenLabel = 'Invitations'; this.screenSheet = 'invitations.css'; this.screenIntro = 'Invitations bring people into an organization. An administrator creates an invitation for one email address and a role; the invited person accepts it with the code they are given.'; this.dialogOpen = false; this.orgs = []; this.phase = 'loading'; this.error = ''; this.notice = ''; this.busy = false; this.draft = { email: '', role: 'VIEWER', hours: 24 };
     this.initialization = 0; this.navigationGuard = false;
     this.beforeLeave = event => { if (this.client.pending) { event.preventDefault(); event.returnValue = ''; } };
     this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new InvitationClient(this.api);
@@ -174,7 +174,15 @@ class NavyixInvitations extends NavyixScreen {
     let body = `<div class="screen-grid">${invite}${accept}</div>${history}`;
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to continue', 'Use the account matching your invitation. After sign-in, return to Invitations from the workspace.', 'Sign in securely →');
-    this.paint(`${this.hero('WORKSPACE / PEOPLE', 'Bring the right people.', 'Invite collaborators with a defined role. Confirm identity before membership. Keep project access separate.', 'Into the right workspace.', p ? '' : kit.button({ label: 'Create invitation →', variant: 'primary', type: 'submit', disabled: disabled || !canInvite, extra: 'form="invite-form"' }))}${failure}${retry}${body}`);
+    this.paint(`${this.hero('WORKSPACE / PEOPLE', 'Invite people to your organization.', 'Invite collaborators with a defined role. Confirm identity before membership. Keep project access separate.', '', p ? '' : kit.button({ label: 'Create invitation →', variant: 'primary', type: 'submit', disabled: disabled || !canInvite, extra: 'form="invite-form"' }))}${failure}${retry}${body}`);
   }
+  tourSteps() {
+    return [
+      { id: 'create', target: '#invite-form', icon: 'mail', title: 'Create an invitation', text: 'Choose the organization, enter the person\u2019s email, pick a role and how long the invitation stays valid. The code is shown once; share it through a channel you trust. Only Owners and Admins of an organization can create invitations.' },
+      { id: 'accept', target: '#code-form', icon: 'check', title: 'Accept an invitation', text: 'If someone invited you, paste your code here to see what it grants before you accept. Your sign-in email must match the invited address.' },
+      { id: 'history', target: '[data-k-table]', icon: 'history', title: 'Invitation history', text: 'Every invitation with its status, such as pending, accepted or expired. Use it to check that a code was used or has run out.' }
+    ];
+  }
+  get tourRole() { const r = this.orgs?.find(o => o.id === this.client?.orgId)?.role; return r && kit.TOUR_ROLES[r] ? r : null; }
 }
 if (!customElements.get('navyix-invitations')) customElements.define('navyix-invitations', NavyixInvitations);

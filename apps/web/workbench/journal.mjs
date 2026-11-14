@@ -6,7 +6,7 @@ const when = v => Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString() 
 const ORG_PATTERN = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 class NavyixEvidenceHistory extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'history'; this.screenLabel = 'Saved observations'; this.screenSheet = 'journal.css';
+    super(); this.screenKey = 'history'; this.screenLabel = 'Saved observations'; this.screenSheet = 'journal.css'; this.screenIntro = 'Saved observations keeps a record of what GitHub reported for a build, so you can come back later and see it unchanged.';
     this.api = new EvidenceJournalClient(); this.busy = false; this.task = 0; this.message = ''; this.error = ''; this.phase = 'loading'; this.form = { runId: '', attempt: '1', buildId: '' }; this.dialogOpen = false;
     const config = {
       id: 'observations', label: 'Saved observations', placeholder: 'Search by repository, run or build…', pageSize: 5, pageSizes: [5, 10, 25],
@@ -84,7 +84,7 @@ class NavyixEvidenceHistory extends NavyixScreen {
     else body = `<form class="screen-card connect" data-form="connect"><div class="screen-row">${kit.field({ label: 'Organization ID', name: 'org', value: w.orgId || '', placeholder: 'Organization UUID', maxlength: 64, extra: `pattern="${ORG_PATTERN}" title="Enter the organization UUID" ${off}` })}${kit.button({ label: 'Connect organization', variant: 'secondary', type: 'submit', icon: 'building', disabled: blocked })}</div></form>
       ${w.projects.length ? `<div class="screen-card"><div class="screen-row">${kit.select({ label: 'Project', name: 'project', options: w.projects.map(x => [x.id, x.name]), value: p?.id }).replace('<select ', `<select ${off} `)}${kit.button({ label: 'Open project', variant: 'secondary', action: 'project', disabled: blocked })}<span class="muted">${p ? 'Current revision ' + esc(p.revision) : ''}</span></div></div>` : ''}
       ${p ? this.workArea(p, s, blocked, off) : w.orgId ? `<section class="screen-card screen-empty">${kit.emptyState({ ic: 'folder', title: 'No accessible projects', description: 'Create a project in the main workspace, then return here.', action: '<a class="btn k-btn k-primary primary k-md" href="/workspace">Open workspace</a>' })}</section>` : this.nextStep('Start with an organization', 'Connect your organization, open a project and capture an existing GitHub run for a recorded build.')}`;
-    this.paint(`${this.hero('DESIGN / BUILD / TEST / READINESS', 'Evidence, with a memory.', 'A recorded history of what GitHub reported, for the exact build you selected.', '', p ? kit.button({ label: 'Review capture →', variant: 'primary', type: 'submit', action: 'confirm', disabled: blocked || !p.builds.length, extra: 'form="capture-form"' }) : '')}
+    this.paint(`${this.hero('DESIGN / BUILD / TEST / READINESS', 'Saved observations.', 'A recorded history of what GitHub reported, for the exact build you selected.', '', p ? kit.button({ label: 'Review capture →', variant: 'primary', type: 'submit', action: 'confirm', disabled: blocked || !p.builds.length, extra: 'form="capture-form"' }) : '')}
       ${kit.alert({ tone: 'info', role: 'note', body: '<b>Observation ≠ approval.</b> Saved job metadata does not verify the artifact or test coverage. No readiness decision is changed.' })}
       ${this.error ? kit.alert({ tone: 'bad', role: 'alert', body: esc(this.error) }) : ''}${pending}${body}`);
   }
@@ -101,6 +101,12 @@ class NavyixEvidenceHistory extends NavyixScreen {
       <p class="fine">The canonical checksum detects content mismatches. It is not a signature, attestation, or release approval.</p></section>` : '';
     const next = this.nextStep(this.api.rows.length ? 'Close the loop on your blockers' : 'Nothing saved yet', this.api.rows.length ? 'Saved observations are context for reviewers. Return to the readiness view to see which criteria still need evidence.' : 'Inspect a run first to see exactly what GitHub reports, then capture it here for the build you selected.', `${this.link('evidence', 'Inspect another run')}<a class="btn k-btn k-ghost k-md" href="/workspace">Review readiness blockers</a>`);
     return `<div class="screen-stack">${capture}${list}</div>${detail}${next}`;
+  }
+  tourSteps() {
+    return [
+      { id: 'capture', target: '#capture-form', icon: 'download', title: 'Capture an observation', text: 'Choose the run and the build it belongs to, review the details, then capture. Capturing saves what GitHub said at that moment. It does not make the build ready.' },
+      { id: 'saved', target: '[data-k-table]', icon: 'history', title: 'Saved observations', text: 'Every captured observation, newest first. Open one to read the full saved record, including the limits that applied when it was captured.' }
+    ];
   }
 }
 if (!customElements.get('navyix-evidence-history')) customElements.define('navyix-evidence-history', NavyixEvidenceHistory);

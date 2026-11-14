@@ -20,7 +20,7 @@ const pick = ({ label, id, name, options, value, disabled = false }) => `<div cl
  */
 class NavyixAiProviders extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'aiproviders'; this.screenLabel = 'AI providers'; this.screenSheet = 'ai-providers.css';
+    super(); this.screenKey = 'aiproviders'; this.screenLabel = 'AI providers'; this.screenSheet = 'ai-providers.css'; this.screenIntro = 'AI providers is where an organization connects its own AI key or an allowed local runtime. Keys are encrypted and never shown again; connecting a provider does not by itself allow any AI run.';
     this.phase = 'loading'; this.error = ''; this.busy = false; this.orgs = []; this.orgId = ''; this.catalogue = null; this.credentials = null;
     this.forbidden = false; this.choice = null; this.step = 'choose'; this.created = null; this.test = null; this.initialization = 0;
     this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new AiAdminClient(this.api);
@@ -172,6 +172,14 @@ class NavyixAiProviders extends NavyixScreen {
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to manage AI providers', 'Organization owners and admins can add provider keys.');
     this.paint(`${this.hero('WORKSPACE / AI PROVIDERS', 'Bring your own AI provider.', 'Connect your organization’s own key for a major provider, or a local runtime the operator allowed. Keys are encrypted and never shown again.', 'Approval is still required.')}${failure}${body}`);
+  }
+  tourSteps() {
+    return [
+      { id: 'choose', target: '[aria-labelledby="grid-title"]', icon: 'shield', title: 'Choose a provider', text: 'Pick one of the supported providers, or a local runtime your operator allowed. Logos only identify the provider. Nothing is sent anywhere until you save a key and run the connection test.' },
+      { id: 'connect', target: '[aria-labelledby="form-title"]', icon: 'edit', title: 'Connect it', text: 'Paste the key and choose a model. The key is encrypted on the server and afterwards shown only as a short fingerprint. If this form is missing or disabled, your role cannot connect providers.', roles: ['OWNER', 'ADMIN'] },
+      { id: 'test', target: '[aria-labelledby="test-title"]', icon: 'check', title: 'Connection test', text: 'Sends one small request to check that the key, model and region work. The result is the provider\u2019s status, not a judgement of answer quality.' },
+      { id: 'keys', target: '[aria-labelledby="keys-title"]', icon: 'file', title: 'Organization keys', text: 'Every stored key by fingerprint and state. Remove a key when it should stop working; any run that depends on it stops.' }
+    ];
   }
 }
 if (!customElements.get('navyix-ai-providers')) customElements.define('navyix-ai-providers', NavyixAiProviders);

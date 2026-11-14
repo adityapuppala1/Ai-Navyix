@@ -58,7 +58,7 @@ def main():
             return Response.json({credentialId:c.id,state:c.state,keyHint:c.keyHint,requestId:key});}
           return Response.json({error:{code:'NOT_FOUND',message:'unknown'}},{status:404});
         };''')
-        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs', 'packages/browser-session/src/ai-client.mjs',
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs', 'packages/browser-session/src/ai-client.mjs',
                                             'apps/web/workbench/provider-logos.mjs', 'apps/web/workbench/ai-providers.mjs']))
         page.evaluate("()=>{window.app=document.createElement('navyix-ai-providers');document.body.append(app);}")
         inject_css(page, 'navyix-ai-providers', 'ui-kit.css', 'screen.css', 'ai-providers.css')

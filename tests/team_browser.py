@@ -24,6 +24,7 @@ paths = {
  '/workbench/team-client.mjs': ROOT/'packages/browser-session/src/team-client.mjs',
  '/workbench/team.mjs': ROOT/'apps/web/workbench/team.mjs',
  '/workbench/screen.mjs': ROOT/'apps/web/workbench/screen.mjs',
+ '/workbench/releases.mjs': ROOT/'apps/web/workbench/releases.mjs',
  '/workbench/ui-kit.mjs': ROOT/'apps/web/workbench/ui-kit.mjs',
  '/workbench/ui-kit.css': ROOT/'apps/web/workbench/ui-kit.css',
  '/workbench/screen.css': ROOT/'apps/web/workbench/screen.css',
@@ -101,7 +102,7 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
       window.BroadcastChannel=class {static channels=[];constructor(name){this.name=name;this.listeners=[];BroadcastChannel.channels.push(this);}addEventListener(type,fn){if(type==='message')this.listeners.push(fn);}postMessage(data){for(const c of BroadcastChannel.channels)if(c!==this&&c.name===this.name)queueMicrotask(()=>c.listeners.forEach(fn=>fn({data})));}close(){BroadcastChannel.channels=BroadcastChannel.channels.filter(c=>c!==this);}};
       crypto.randomUUID ||= () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
     }""")
-    page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/team-client.mjs','apps/web/workbench/team.mjs']))
+    page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/team-client.mjs','apps/web/workbench/team.mjs']))
     inject_css(page,'navyix-project-team','ui-kit.css','screen.css','team.css')
    else:
     page.goto(f'http://127.0.0.1:{server.server_port}/',wait_until='networkidle')

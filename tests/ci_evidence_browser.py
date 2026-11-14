@@ -16,7 +16,7 @@ parser.add_argument('--artifacts', default='/tmp/navyix-ci-evidence-browser')
 parser.add_argument('--browser', default=None)
 args = parser.parse_args()
 out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
-sources = [bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs',
+sources = [bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs',
                    'packages/browser-session/src/evidence-client.mjs', 'packages/browser-session/src/ci-client.mjs', 'apps/web/workbench/evidence.mjs'])]
 fixture = r'''
 window.uuidSeq=500;crypto.randomUUID=()=>`a7e2b45c-91d3-4f08-b6c1-${String(window.uuidSeq++).padStart(12,'0')}`;

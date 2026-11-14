@@ -39,7 +39,7 @@ def source_and_css() -> tuple[str, str]:
     domain = (ROOT / 'packages/workflow/src/workflow.mjs').read_text(encoding='utf-8')
     storage = (ROOT / 'packages/workflow/src/storage.mjs').read_text(encoding='utf-8')
     app = (WB / 'app.mjs').read_text(encoding='utf-8')
-    source = '\n'.join(re.sub(r'^export ', '', s, flags=re.M) for s in (domain, storage, (WB / 'ui-kit.mjs').read_text(encoding='utf-8')))
+    source = '\n'.join(re.sub(r'^export ', '', s, flags=re.M) for s in (domain, storage, (WB / 'ui-kit.mjs').read_text(encoding='utf-8'), (WB / 'releases.mjs').read_text(encoding='utf-8')))
     source += '\n' + re.sub(r'^import .*?;\n', '', app, flags=re.M)
     source = source.replace('import.meta.url', "'http://127.0.0.1:4173/app.mjs'")
     source = re.sub(r'<link rel="stylesheet" href="\$\{new URL\(.*?\)\.href\}">', '', source)

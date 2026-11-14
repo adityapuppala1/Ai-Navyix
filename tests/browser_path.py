@@ -40,6 +40,28 @@ def launch_options(explicit: str | None = None, **extra) -> dict:
     return options
 
 
+# The first-visit tour prompt is a real product feature, so suites that are not about it switch it off the same way a
+# user can: the storage flag `navyix.tour.off`. tests/tour_browser.py sets NAVYIX_TOUR_OFFER=1 to keep it on.
+TOUR_OFF = "try { localStorage.setItem('navyix.tour.off', '1'); } catch (e) {} window.__navyixTourOff = true;"
+
+
+def _tour_off(browser):
+    if os.environ.get('NAVYIX_TOUR_OFFER') == '1':
+        return browser
+    new_context, new_page = browser.new_context, browser.new_page
+
+    def context(*args, **kwargs):
+        ctx = new_context(*args, **kwargs)
+        ctx.add_init_script(TOUR_OFF)
+        return ctx
+
+    def page(*args, **kwargs):
+        ctx = context(**{k: v for k, v in kwargs.items()})
+        return ctx.new_page()
+    browser.new_context, browser.new_page = context, page
+    return browser
+
+
 def launch(pw, explicit: str | None = None, **extra):
-    """Launch the selected engine from a sync_playwright() handle."""
-    return getattr(pw, engine()).launch(**launch_options(explicit, **extra))
+    """Launch the selected engine from a sync_playwright() handle (tour prompt off unless NAVYIX_TOUR_OFFER=1)."""
+    return _tour_off(getattr(pw, engine()).launch(**launch_options(explicit, **extra)))

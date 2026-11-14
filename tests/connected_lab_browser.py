@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright, expect  # noqa: E402
-from browser_path import launch_options  # noqa: E402
+from browser_path import launch_options, _tour_off  # noqa: E402
 
 CHECKS: list[tuple[str, str]] = [
     ('signin-owner', 'Owner signs in through the real Keycloak login form (Authorization Code + PKCE); session is an HttpOnly cookie invisible to scripts'),
@@ -231,7 +231,7 @@ class Journey:
             options = launch_options(None)
             # Trust exactly this run's IdP leaf key; no global certificate-error bypass.
             options['args'] = [*options['args'], f"--ignore-certificate-errors-spki-list={self.cfg['spkiPin']}"]
-            self.browser = p.chromium.launch(**options)
+            self.browser = _tour_off(p.chromium.launch(**options))
             self.out['browser'] = f'Chromium {self.browser.version}'
             try:
                 self.owner_journey()

@@ -47,7 +47,7 @@ def main():
             return Response.json({orgId:id(1),invitations:rows,next:null});
           };
         ''')
-        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/invitation-client.mjs','apps/web/workbench/invitations.mjs']))
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/invitation-client.mjs','apps/web/workbench/invitations.mjs']))
         page.evaluate("()=>{window.app=document.createElement('navyix-invitations');document.body.append(app);}")
         inject_css(page, 'navyix-invitations', 'ui-kit.css', 'screen.css', 'invitations.css')
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('id(1)'))

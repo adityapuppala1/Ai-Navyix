@@ -28,7 +28,7 @@
 .screen-nav a{display:inline-flex;align-items:center;gap:var(--k-space-2);padding:var(--k-space-1) var(--k-space-3);border:1px solid transparent;border-radius:99px;font:var(--k-fw-semi) var(--k-fs-small) var(--k-font);color:var(--k-muted);text-decoration:none;white-space:nowrap;min-height:36px;transition:background var(--k-dur) var(--k-ease),border-color var(--k-dur) var(--k-ease),color var(--k-dur) var(--k-ease)}
 .screen-nav a:hover{background:var(--k-surface-2);color:var(--k-text);border-color:var(--k-line-strong)}
 .screen-nav a[aria-current=page]{background:var(--k-mint-soft);color:var(--k-accent);border-color:color-mix(in srgb,var(--k-accent) 40%,var(--k-line))}
-@media(max-width:900px){
+@media(max-width:1180px){
   .screen-nav-toggle{display:inline-flex}
   .screen-nav-panel{display:none;margin-top:var(--k-space-2);max-height:60dvh;overflow:auto;flex-direction:column;align-items:stretch;gap:var(--k-space-3);padding:var(--k-space-3);border:1px solid var(--k-line);border-radius:var(--k-radius);background:var(--k-surface)}
   .screen-nav[data-open=true] .screen-nav-panel{display:flex}
@@ -124,4 +124,11 @@
 .screen :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--k-focus);outline-offset:2px}
 .screen :is(button,select,input:not([type=checkbox],[type=radio]),a.btn){min-height:var(--k-target)}
 .screen-stack+.screen-card,.screen-stack+.next-step{margin-top:var(--k-space-4)}
-@media(min-width:901px){.screen-nav a svg{display:none}.screen-nav a{padding:var(--k-space-1) var(--k-space-3)}}
+@media(min-width:1181px){.screen-nav a svg{display:none}.screen-nav a{padding:var(--k-space-1) var(--k-space-3)}}
+
+/* Profile button in the top bar: initials avatar, optional "new release notes" dot. */
+.screen-profile-wrap{display:inline-flex}
+.screen-profile{position:relative;padding-inline:var(--k-space-2)}
+.screen-avatar{display:inline-grid;place-items:center;width:var(--k-space-5);height:var(--k-space-5);border-radius:50%;background:var(--k-cobalt-soft);color:var(--k-cobalt);border:1px solid color-mix(in srgb,var(--k-cobalt) 45%,var(--k-line));font:var(--k-fw-bold) var(--k-fs-micro)/1 var(--k-font);letter-spacing:.02em}
+.screen-avatar::before{content:attr(data-initials)}
+.screen-dot{position:absolute;top:var(--k-space-1);right:var(--k-space-1);width:var(--k-space-2);height:var(--k-space-2);border-radius:50%;background:var(--k-accent);box-shadow:0 0 0 var(--k-space-0) var(--k-bg)}

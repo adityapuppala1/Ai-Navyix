@@ -13,6 +13,7 @@ const assets = new Map([
   ['/workbench.css', ['apps/web/workbench/workbench.css', 'text/css']],
   ['/ui-kit.mjs', ['apps/web/workbench/ui-kit.mjs', 'text/javascript']],
   ['/ui-kit.css', ['apps/web/workbench/ui-kit.css', 'text/css']],
+  ['/releases.mjs', ['apps/web/workbench/releases.mjs', 'text/javascript']],
   ['/workflow.mjs', ['packages/workflow/src/workflow.mjs', 'text/javascript']],
   ['/storage.mjs', ['packages/workflow/src/storage.mjs', 'text/javascript']]
 ]);

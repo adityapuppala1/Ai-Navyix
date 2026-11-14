@@ -18,7 +18,7 @@ const fmtBytes = n => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${M
 /** Organization members, usage, export and deletion request. Every decision is rechecked by the server. */
 class NavyixMembers extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'members'; this.screenLabel = 'Members & data'; this.screenSheet = 'members.css';
+    super(); this.screenKey = 'members'; this.screenLabel = 'Members & data'; this.screenSheet = 'members.css'; this.screenIntro = 'Members and data is the organization console: see every member, suspend, remove or restore them, check usage, and handle your organization\u2019s data export and deletion requests.';
     this.phase = 'loading'; this.error = ''; this.busy = false; this.orgs = []; this.dialogOpen = false; this.initialization = 0;
     this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new LifecycleClient(this.api);
     this.table = kit.createTable({
@@ -191,5 +191,14 @@ class NavyixMembers extends NavyixScreen {
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to manage members', 'You need owner or administrator membership in an organization.');
     this.paint(`${this.hero('WORKSPACE / ORGANIZATION', 'Members and data.', 'Suspend, remove or restore members, transfer ownership, see usage, export your records, or request erasure or deletion.', 'Under your control.', this.client.usage && this.client.actorRole === 'OWNER' ? kit.button({ label: 'Export organization data', variant: 'primary', icon: 'file', action: 'export', disabled }) : '')}${failure}${retry}${body}`);
   }
+  tourSteps() {
+    return [
+      { id: 'members', target: '[data-k-table="org-members"]', icon: 'users', title: 'Members', text: 'Each row is an organization member with role and status. Suspend, remove or restore someone here. A change takes effect on their next request and asks you to confirm first.' },
+      { id: 'usage', target: '[aria-labelledby="usage-title"]', icon: 'gauge', title: 'Usage', text: 'Counts of members, projects and stored records for this organization, so you know what an export will contain.', byRole: { ADMIN: 'Counts of members, projects and stored records for this organization. As an Admin you can read this; export and deletion are Owner actions.' } },
+      { id: 'export', target: '#deletion-form', icon: 'download', roles: ['OWNER'], title: 'Export and deletion requests', text: 'As an Owner you can export the organization\u2019s records and file a deletion request with a reason. A request is recorded for an operator to act on; nothing is deleted at once.' }
+    ];
+  }
+  get tourRole() { const r = this.client?.actorRole; return r && kit.TOUR_ROLES[r] ? r : null; }
+  get identity() { const me = this.client?.rows?.find(m => m.self); return { email: me?.email || null, role: this.tourRole }; }
 }
 if (!customElements.get('navyix-members')) customElements.define('navyix-members', NavyixMembers);

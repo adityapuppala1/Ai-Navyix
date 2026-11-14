@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 AXE = ROOT / 'node_modules' / 'axe-core' / 'axe.min.js'
 TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
-WIDTHS = (360, 1440)
+WIDTHS = tuple(int(w) for w in os.environ.get('NAVYIX_A11Y_WIDTHS', '360,1440').split(','))  # e.g. NAVYIX_A11Y_WIDTHS=1024 for a tablet pass
 THEMES = ('dark', 'light')
 SETTLE = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120))))"
 SET_THEME = r"""(theme) => {
@@ -71,10 +71,41 @@ def enabled() -> bool:
     return bool(os.environ.get('NAVYIX_A11Y_OUT'))
 
 
+
+START_TOUR = """() => { const el = [...document.querySelectorAll('*')].find(e => typeof e.startTour === 'function' && e.shadowRoot); if (!el) return 0; const run = el.startTour(); return run ? 1 : 0; }"""
+HAS_TOUR = "() => [...document.querySelectorAll('*')].some(e => typeof e.startTour === 'function' && e.shadowRoot)"
+TOUR_NEXT = "() => { const el = [...document.querySelectorAll('*')].find(e => typeof e.startTour === 'function' && e.shadowRoot); el?.shadowRoot.querySelector('[data-tour=\"next\"]')?.click(); }"
+TOUR_CLOSE = "() => { const el = [...document.querySelectorAll('*')].find(e => typeof e.startTour === 'function' && e.shadowRoot); el?.shadowRoot.querySelector('[data-tour=\"skip\"]')?.click(); }"
+
+
+def tour_shots(page, label: str, suite: str) -> None:
+    """Dev helper (NAVYIX_TOUR_SHOTS=<dir>): start the page tour on the screen as it is right now and save 1440 light screenshots of a few steps."""
+    out = os.environ.get('NAVYIX_TOUR_SHOTS')
+    if not out:
+        return
+    if suite == 'tour_browser' or not page.evaluate(HAS_TOUR):
+        return  # nothing to start here (e.g. a real served page); leave the page and its theme untouched
+    Path(out).mkdir(parents=True, exist_ok=True)
+    original = page.viewport_size
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    page.evaluate(SET_THEME, 'light'); page.evaluate(PREPARE, 'light'); page.evaluate(SETTLE)
+    if page.evaluate(START_TOUR):
+        safe = ''.join(ch if ch.isalnum() else '-' for ch in f'{suite}-{label}')[:80]
+        for n in range(3):
+            page.wait_for_timeout(450)
+            page.screenshot(path=str(Path(out) / f'tour-{safe}-step{n + 1}.png'))
+            page.evaluate(TOUR_NEXT)
+        page.evaluate(TOUR_CLOSE); page.wait_for_timeout(300)
+    page.evaluate(RESTORE_THEME)
+    if original:
+        page.set_viewport_size(original)
+
+
 def scan(page, label: str, suite: str = '', widths=WIDTHS, themes=THEMES, real: bool = False) -> None:
     """real=True: a real served page. Do not patch lang/title/body colour, and scan only the default look when the page has no data-theme switch."""
     if not enabled():
         return
+    tour_shots(page, label, suite)
     if not page.evaluate('typeof window.axe !== "undefined"'):
         page.add_script_tag(path=str(AXE))
     ensure_styles(page)
@@ -89,6 +120,7 @@ def scan(page, label: str, suite: str = '', widths=WIDTHS, themes=THEMES, real: 
             page.evaluate(PREPARE_REAL if real else PREPARE, theme)
             page.evaluate(SETTLE)
             result = page.evaluate(RUN_AXE, TAGS)
+            result['overflowX'] = page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
             shots = os.environ.get('NAVYIX_A11Y_SHOTS')
             if shots:
                 Path(shots).mkdir(parents=True, exist_ok=True)
@@ -126,6 +158,7 @@ POINTS = {
     'members_browser': ['usage is labelled as not a bill', 'removed member is shown as removed', 'cancelling the deletion request restores'],
     'ai_providers_browser': ['provider grid shows logos and monograms', 'Azure form asks for endpoint', 'connection test shows HTTP status', 'a viewer sees no keys and no setup form'],
     'ai_usage_browser': ['summary cards show calls', 'the calls table paginates', 'details drawer shows status code', 'price editor saves a per-model price', 'a viewer sees no usage'],
+    'tour_browser': ['tour popover is open', "What's new dialog renders", 'offer prompt appears'],
     'assistant_browser': ['run button is disabled without an approval', 'citations link to the records that were sent', 'viewer sees no approval form'],
 }
 

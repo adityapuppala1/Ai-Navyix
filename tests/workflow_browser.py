@@ -64,7 +64,7 @@ with sync_playwright() as pw:
         domain = (ROOT / 'packages/workflow/src/workflow.mjs').read_text(encoding='utf-8')
         storage = (ROOT / 'packages/workflow/src/storage.mjs').read_text(encoding='utf-8')
         app = (ROOT / 'apps/web/workbench/app.mjs').read_text(encoding='utf-8')
-        source = '\n'.join(re.sub(r'^export ', '', s, flags=re.M) for s in (domain, storage, (ROOT / 'apps/web/workbench/ui-kit.mjs').read_text(encoding='utf-8')))
+        source = '\n'.join(re.sub(r'^export ', '', s, flags=re.M) for s in (domain, storage, (ROOT / 'apps/web/workbench/ui-kit.mjs').read_text(encoding='utf-8'), (ROOT / 'apps/web/workbench/releases.mjs').read_text(encoding='utf-8')))
         source += '\n' + re.sub(r'^import .*?;\n', '', app, flags=re.M)
         source = source.replace('import.meta.url', "'http://127.0.0.1:4173/app.mjs'")
         source = re.sub(r'<link rel="stylesheet" href="\$\{new URL\(.*?\)\.href\}">', '', source)
@@ -97,11 +97,11 @@ with sync_playwright() as pw:
     passed('Modal opens and closes with Escape')
     page.get_by_role('button', name='Create your first project').click()
     dialog = page.get_by_role('dialog')
-    dialog.get_by_label('Project name').fill('Acceptance Portal')
+    dialog.get_by_label('Project name').fill('Northwind Returns Portal')
     dialog.get_by_label('Project goal').fill('Verify one-time login before release.')
     dialog.get_by_label('Owner', exact=True).fill('QA owner')
     submit(page, 'Save project')
-    assert project(page)['name'] == 'Acceptance Portal'
+    assert project(page)['name'] == 'Northwind Returns Portal'
     passed('Project form creates and stores a real local project')
 
     page.locator('[data-action="requirement"]').first.click()

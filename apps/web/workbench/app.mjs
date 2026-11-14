@@ -1,6 +1,7 @@
 import { createProject, applyCommand, assessProject, reportTemplate, MAX_REPORT_BYTES } from './workflow.mjs';
 import { STORAGE_KEY, readWorkspace, saveWorkspace, emptyWorkspace } from './storage.mjs';
 import { kit } from './ui-kit.mjs';
+import { APP_VERSION, RELEASES } from './releases.mjs';
 
 const e = kit.esc;
 const when = value => new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -96,14 +97,14 @@ class NavyixWorkbench extends HTMLElement {
         <nav aria-label="Project navigation">${['Workflow', 'Decide'].map(group => `<div class="nav-group" role="group" aria-label="${group}"><div class="nav-heading">${group}</div>${views.filter(v => v[3] === group).map(([key, label, glyph]) => `<button type="button" class="nav-item ${key === this.tab ? 'active' : ''}" data-action="nav" data-view="${key}" data-tip="${e(label)}" data-tip-collapsed data-tip-placement="right" ${key === this.tab ? 'aria-current="page"' : ''}>${kit.icon(glyph, 18)}<span class="nav-label">${label}</span>${key === 'requirements' && p ? `<small>${p.requirements.length}</small>` : key === 'readiness' && p && unmet ? `<small class="nav-alert" title="Unmet release criteria">${unmet}<span class="sr-only"> unmet release criteria</span></small>` : ''}</button>`).join('')}</div>`).join('')}${this.toolLinks.length ? `<div class="nav-group" role="group" aria-label="Connected tools"><div class="nav-heading">Connected tools</div>${this.toolLinks.map(l => `<a class="nav-item" href="${e(l.href)}" data-tip="${e(l.label)}" data-tip-collapsed data-tip-placement="right">${kit.icon(l.icon, 18)}<span class="nav-label">${e(l.label)}</span></a>`).join('')}</div>` : ''}</nav>
         <div class="side-bottom"><div class="ai-card"><span>${kit.icon('sparkles', 20)}</span><strong>AI, with boundaries.</strong><p>No model is connected. Your content is not sent to an AI provider.</p></div><div class="side-note">Design. Build. Test.<br><b>Know what is ready.</b></div></div>
       </aside><div class="main-shell"><header class="topbar">${kit.button({ variant: 'ghost', icon: 'menu', title: 'Open navigation', action: 'toggle-nav', id: 'nav-toggle', cls: 'nav-toggle', extra: `aria-expanded="${this.navOpen}" aria-controls="sidebar"` })}${kit.breadcrumb([{ label: 'Workspace', action: 'goto-overview' }, { label: p?.name || 'Get started' }])}
-        <div class="top-actions">${pill('Local · advisory')}<button type="button" class="search-trigger" data-action="search" aria-label="Search projects, records and actions" aria-keyshortcuts="Control+K Meta+K /">${kit.icon('search', 16)}<span class="st-label">Search</span><span class="st-keys" aria-hidden="true" data-keys="Ctrl K"></span></button>${kit.button({ variant: 'ghost', icon: 'bell', title: 'Notifications', action: 'notifications', extra: 'aria-haspopup="dialog" aria-expanded="false"' })}${kit.button({ variant: 'ghost', icon: dark ? 'sun' : 'moon', title: dark ? 'Light theme' : 'Dark theme', action: 'theme' })}${kit.button({ variant: 'ghost', icon: 'user', title: 'Account and preferences', action: 'user-menu', extra: 'aria-haspopup="menu" aria-expanded="false"' })}</div></header>
+        <div class="top-actions">${pill('Local · advisory')}<button type="button" class="search-trigger" data-action="search" aria-label="Search projects, records and actions" aria-keyshortcuts="Control+K Meta+K /">${kit.icon('search', 16)}<span class="st-label">Search</span><span class="st-keys" aria-hidden="true" data-keys="Ctrl K"></span></button>${kit.button({ variant: 'ghost', icon: 'bell', title: 'Notifications', action: 'notifications', extra: 'aria-haspopup="dialog" aria-expanded="false"' })}${kit.button({ variant: 'ghost', icon: dark ? 'sun' : 'moon', title: dark ? 'Light theme' : 'Dark theme', action: 'theme' })}${kit.button({ variant: 'ghost', icon: 'user', title: this.hasNewRelease ? 'Account and preferences, new release notes' : 'Account and preferences', action: 'user-menu', extra: `aria-haspopup="menu" aria-expanded="false" data-new="${this.hasNewRelease}"` })}</div></header>
       <main id="content" tabindex="-1"><div id="alerts" class="alerts"></div>
         <div class="context-bar"><label class="project-select">PROJECT<select id="project-select" aria-label="Active project"><option value="">Select a project</option>${this.workspace.projects.map(x => option(x.id, x.name, this.projectId)).join('')}</select></label>${button('project', '+ New project')}${p ? button('export-project', 'Export project ↗') : ''}</div>
         <div class="boundary"><span aria-hidden="true">${kit.icon('shield', 16)}</span><p>${p?.sample ? '<b>Sample project: synthetic evidence.</b> ' : '<b>Local preview.</b> '}Saved only in this browser. No authentication, tenant isolation, CI execution or production approval. Use non-sensitive data.</p></div>
         <div class="view${this.animateNext ? ' view-enter' : ''}">${this.loadError ? empty('Your stored data needs attention', this.error, 'raw-export', 'Export raw data', 'alert') + button('reset', 'Reset local workspace', '', false, 'trash') : p ? this.renderView() : this.welcome()}</div>
       </main><footer>NAVYIX <span>Evidence before confidence.</span><span>Local workbench v0.2 · ${this.workspace.projects.length} project(s)</span></footer></div></div><dialog aria-labelledby="dialog-title"><div class="dialog-body"></div></dialog>`;
     this.animateNext = false;
-    this.renderAlert(); this.ui?.enhance(this.root);
+    this.renderAlert(); this.ui?.enhance(this.root); this.maybeOfferTour();
   }
   unmetCount() { try { return this.project ? this.assessment('release').criteria.filter(c => c.status !== 'Met').length : 0; } catch { return 0; } }
   heading(eyebrow, title, description, action = '') { return `<div class="page-heading"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${description}</p></div>${action}</div>`; }
@@ -209,6 +210,66 @@ class NavyixWorkbench extends HTMLElement {
     this.root.querySelector('#content').focus();
   }
   async run(action, dataset = {}) { return this.onClick({ target: { closest: () => ({ dataset: { action, ...dataset } }) } }); }
+  /* ---------- Onboarding tour, What's new ---------- */
+  /** Role for tour wording only (never for access). The local preview has no roles; the connected workspace does not expose one to this screen. */
+  get tourRole() { return null; }
+  tourSteps() {
+    const local = this.localMode, nav = key => `.nav-item[data-view="${key}"]`;
+    return [
+      { id: 'welcome', icon: 'flag', title: local ? 'Welcome to the local workbench' : 'Welcome to your workspace',
+        text: local ? 'This is a local preview. It runs in your browser, keeps data only in this browser and has no sign-in, so there are no roles here and nothing is approved. The tour covers the project picker, every view in the sidebar, search and readiness.'
+          : 'This workspace is connected to your organization. Data lives on the server and what you can change depends on your role. The tour explains each part; it never changes access.' },
+      ...(local ? [] : [{ id: 'role', icon: 'shield', title: 'What you can change depends on your role', text: 'Owners and Admins manage people and keys, Contributors edit project records, Reviewers review, and Viewers read. If a button is missing or disabled, your role does not allow it; ask an Owner. The server checks every change again.' }]),
+      { id: 'project', target: '.context-bar', icon: 'folder', title: 'Pick or create a project', text: 'Everything on screen belongs to the active project. Use the picker to switch, + New project to start another, and Export project to download its records as JSON.' },
+      { id: 'overview', target: nav('overview'), icon: 'dashboard', title: 'Overview', text: 'The whole delivery story at a glance: totals, the readiness ring, what needs attention and recent activity. Start here and follow the Next step card.' },
+      { id: 'ring', target: '.gauge-box, .decision-banner', icon: 'gauge', title: 'The readiness ring', text: 'It counts how many release criteria are met out of the total for the chosen build. It is a count, not a score: any mandatory failure still blocks readiness.' },
+      { id: 'requirements', target: nav('requirements'), icon: 'requirements', title: 'Requirements', text: 'Write what the product must do, with acceptance criteria you can observe. Reviewing a requirement fixes its revision; changing it later marks the designs and tests that depend on it as stale.' },
+      { id: 'design', target: nav('design'), icon: 'design', title: 'Design records', text: 'Record architecture and interface decisions against specific requirement versions. A design shows as stale when a requirement it links to has changed.' },
+      { id: 'builds', target: nav('builds'), icon: 'build', title: 'Builds', text: 'Record exactly what was built: the full commit SHA, artifact digest and environment. Navyix does not compile code here, and a label alone is not evidence.' },
+      { id: 'tests', target: nav('tests'), icon: 'test', title: 'Tests & results', text: 'Define tests, then import observed results from a JSON report for an exact build. A planned test is not a result, and imported results are supplied by you, not independently verified.' },
+      { id: 'readiness', target: nav('readiness'), icon: 'gauge', title: 'Readiness', text: 'The decision view. Choose the activity and target build, read every criterion with its owner and reason, and save an assessment. Missing and outdated evidence stay visible.' },
+      { id: 'history', target: nav('history'), icon: 'history', title: 'Assessment history', text: 'Saved assessments keep their original target, policy and evidence. Later edits never rewrite them, so you can show what was known at the time.' },
+      ...(local ? [] : [{ id: 'tools', target: '[aria-label="Connected tools"]', icon: 'users', title: 'Connected tools', text: 'Other pages for team access, evidence, invitations and AI. Each one has its own tour, available from its profile menu.' }]),
+      { id: 'search', target: '.search-trigger', icon: 'search', title: 'Search and commands', text: 'Press Ctrl K or / to find records, jump to a view, or run an action such as adding a requirement. Press ? for every keyboard shortcut.' },
+      { id: 'account', target: '[data-action="user-menu"]', icon: 'user', title: 'Account and preferences', text: local ? 'Restart this tour, read What\u2019s new, check the version, change preferences, export the project, or reset the local workspace.' : 'Restart this tour, read What\u2019s new, check the version, change preferences, export the project, or sign out.' }
+    ];
+  }
+  /** Opens the off-canvas sidebar at narrow widths while a sidebar step is shown, closes it otherwise. */
+  prepareTourStep(step) {
+    const shell = this.root?.querySelector('.shell'); if (!shell || !matchMedia('(max-width:900px)').matches) return;
+    shell.dataset.navOpen = String(Boolean(step.target && (step.target.includes('.nav-item') || step.target.includes('Connected tools'))));
+  }
+  startTour({ doneLabel, onEnd, returnFocus } = {}) {
+    return this.ui.tour({ steps: this.tourSteps(), role: this.tourRole, label: 'Workspace tour', pageKey: this.localMode ? 'workbench-local' : 'workbench', userKey: this.localMode ? 'local' : 'anon', doneLabel, returnFocus,
+      onStep: step => this.prepareTourStep(step), onEnd: reason => { const shell = this.root?.querySelector('.shell'); if (shell && matchMedia('(max-width:900px)').matches) shell.dataset.navOpen = 'false'; onEnd?.(reason); } });
+  }
+  /** Once per page and user: a small non-blocking prompt after the first ready render. Continues a whole-app tour when one is running. */
+  maybeOfferTour() {
+    if (this.tourHandled || !this.root?.querySelector('.shell main') || this.loadError) return;
+    this.tourHandled = true;
+    const link = kit.tourChain.at(location.pathname);
+    setTimeout(() => {
+      if (!this.isConnected) return;
+      if (link) {
+        const run = this.startTour({ doneLabel: link.next ? 'Next page' : 'Finish tour', onEnd: reason => { if (reason === 'done' && link.next) { kit.tourChain.advance(); location.assign(link.next); } else if (reason !== 'replaced') kit.tourChain.clear(); } });
+        if (!run && link.next) { kit.tourChain.advance(); location.assign(link.next); }
+        return;
+      }
+      this.ui.tourOffer({ pageKey: this.localMode ? 'workbench-local' : 'workbench', userKey: this.localMode ? 'local' : 'anon', label: 'Workspace tour', text: 'A one-minute walk through the project picker, each view and readiness. You can restart it from the account menu.', onStart: () => this.startTour() });
+    }, 700);
+  }
+  startAppTour() {
+    const hrefs = ['/workspace', ...this.toolLinks.map(l => l.href)];
+    kit.tourChain.start(hrefs);
+    if (location.pathname === hrefs[0]) { const link = kit.tourChain.at(location.pathname); this.startTour({ doneLabel: link?.next ? 'Next page' : 'Finish tour', onEnd: reason => { if (reason === 'done' && link?.next) { kit.tourChain.advance(); location.assign(link.next); } else if (reason !== 'replaced') kit.tourChain.clear(); } }); }
+    else location.assign(hrefs[0]);
+  }
+  get hasNewRelease() { return kit.isNewer(APP_VERSION, kit.seenStore.get()); }
+  showWhatsNew() {
+    kit.seenStore.set(APP_VERSION);
+    const btn = this.root?.querySelector('[data-action="user-menu"]'); if (btn) { btn.dataset.new = 'false'; btn.setAttribute('aria-label', 'Account and preferences'); }
+    return this.ui.drawer({ title: 'What\u2019s new', eyebrow: 'Release notes', description: `You are on version ${APP_VERSION}. This is a pre-1.0 release: nothing here is production accepted.`, body: kit.releaseNotes(RELEASES, { current: APP_VERSION }), actions: [{ label: 'Done', variant: 'primary' }] });
+  }
   paletteItems() {
     const p = this.project, items = [];
     const add = (id, group, label, icon, run, extra = {}) => items.push({ id, group, label, icon, run, ...extra });
@@ -228,6 +289,8 @@ class NavyixWorkbench extends HTMLElement {
     add('act:sidebar', 'Actions', this.collapsed ? 'Expand sidebar' : 'Collapse sidebar', 'panel', () => this.run('collapse'), { shortcut: '[' });
     add('act:keys', 'Help', 'Keyboard shortcuts', 'keyboard', () => this.run('shortcuts'), { shortcut: '?', hideIdle: false });
     add('act:prefs', 'Help', 'Preferences', 'user', () => this.run('prefs'), { keywords: 'reduce motion settings' });
+    add('act:tour', 'Help', 'Restart tour', 'flag', () => this.startTour({ returnFocus: this.root.querySelector('.search-trigger') }), { keywords: 'onboarding guide walkthrough help tutorial', hideIdle: false });
+    add('act:whatsnew', 'Help', 'What\u2019s new', 'bell', () => this.showWhatsNew(), { keywords: 'release notes version changelog' });
     if (this.localMode) add('act:sample', 'Actions', 'Explore sample workflow', 'sparkles', () => this.run('sample'), { keywords: 'demo synthetic' });
     for (const proj of this.workspace.projects) add(`proj:${proj.id}`, 'Projects', proj.name, 'folder', () => { const s = this.root.querySelector('#project-select'); if (s) { s.value = proj.id; s.dispatchEvent(new Event('change', { bubbles: true })); } }, { hint: proj.id === this.projectId ? 'Current project' : proj.owner || '', hideIdle: true, keywords: proj.owner });
     if (p) {
@@ -288,10 +351,13 @@ class NavyixWorkbench extends HTMLElement {
   }
   showUserMenu(anchor) {
     const goto = views.map(([key, label, glyph]) => ({ label, icon: glyph, onSelect: () => this.navigate(key) }));
-    const items = [{ heading: this.project ? this.project.name : 'Workspace' }, { label: 'Go to', icon: 'arrow', items: goto }, { label: 'Search…', icon: 'search', shortcut: 'Ctrl K', onSelect: () => this.openPalette() }, { separator: true },
+    const items = [{ heading: this.project ? this.project.name : 'Workspace' }, { heading: this.localMode ? 'Local preview (no sign-in, no roles)' : 'Connected workspace' }, { label: 'Go to', icon: 'arrow', items: goto }, { label: 'Search\u2026', icon: 'search', shortcut: 'Ctrl K', onSelect: () => this.openPalette() }, { separator: true },
+      { label: 'Restart tour', icon: 'flag', onSelect: () => this.startTour() }, ...(this.localMode ? [] : [{ label: 'Tour of the whole app', icon: 'sparkles', onSelect: () => this.startAppTour() }]), { label: 'What\u2019s new', icon: 'bell', onSelect: () => this.showWhatsNew() }, { separator: true },
       { label: 'Keyboard shortcuts', icon: 'keyboard', shortcut: '?', onSelect: () => this.run('shortcuts') }, { label: 'Preferences', icon: 'user', onSelect: () => this.run('prefs') }, { label: this.theme === 'dark' ? 'Light theme' : 'Dark theme', icon: this.theme === 'dark' ? 'sun' : 'moon', onSelect: () => this.run('theme') }];
     if (this.project) items.push({ separator: true }, { label: 'Export project', icon: 'download', onSelect: () => this.run('export-project') });
-    if (this.localMode) items.push({ separator: true }, { label: 'Reset local workspace…', icon: 'trash', danger: true, onSelect: () => this.run('reset') });
+    items.push({ separator: true }, { heading: `Navyix version ${APP_VERSION} (pre-1.0)` });
+    if (this.localMode) items.push({ label: 'Reset local workspace\u2026', icon: 'trash', danger: true, onSelect: () => this.run('reset') });
+    else if (this.api?.authenticated) items.push({ label: 'Sign out', icon: 'logout', onSelect: () => this.run('logout') });
     this.ui.menu({ anchor, items, label: 'Account and preferences' });
   }
   async openCriterion(key) {

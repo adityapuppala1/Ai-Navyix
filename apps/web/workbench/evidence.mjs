@@ -10,7 +10,7 @@ const short = v => String(v || '').slice(0, 8);
 const outcomeTone = s => s === 'passed' ? 'good' : s === 'skipped' ? 'info' : 'bad';
 class EvidenceWorkbench extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'evidence'; this.screenLabel = 'Build & test evidence'; this.screenSheet = 'evidence.css';
+    super(); this.screenKey = 'evidence'; this.screenLabel = 'Build & test evidence'; this.screenSheet = 'evidence.css'; this.screenIntro = 'Build and test evidence inspects what GitHub, or a signed CI sender, reported for an exact build. It is an observation with its limits spelled out, never an approval.';
     this.phase = 'loading'; this.message = ''; this.busy = false;
     this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.evidence = new GitHubEvidenceClient(this.api); this.ci = new CiEvidenceClient(this.api);
     this.runId = ''; this.attempt = '1'; this.buildId = ''; this.org = ''; this.bound = false; this.ciError = '';
@@ -199,9 +199,19 @@ class EvidenceWorkbench extends NavyixScreen {
         ${projects}${github}</aside>
         <div id="results" aria-live="polite">${this.githubOn ? this.results() : ''}${this.ciSection()}</div></div>`;
     }
-    this.paint(`${this.hero('BUILD & TEST / SOURCE EVIDENCE', 'Engineering claims.', 'Inspect the exact run, expose missing checks, and keep proof separate from assumptions.', 'Source-backed observations.', heroAction)}
+    this.paint(`${this.hero('BUILD & TEST / SOURCE EVIDENCE', 'Build and test evidence.', 'Inspect the exact run, expose missing checks, and keep proof separate from assumptions.', '', heroAction)}
       ${kit.alert({ tone: 'info', role: 'note', body: this.githubOn ? 'GitHub job success is not test coverage or artifact verification. Your readiness assessments are unchanged by this inspector.' : 'Signed CI deliveries are cited by readiness only when they match the exact build, artifact, environment and test revision.' })}
       ${this.message && this.phase === 'connected' ? kit.alert({ tone: 'bad', role: 'alert', body: esc(this.message) }) : ''}${content}`);
+  }
+  tourSteps() {
+    return [
+      { id: 'context', target: '[aria-label="Evidence context"]', icon: 'building', title: 'Organization and project', text: 'Choose which organization and project the evidence belongs to. Switching clears the observation on screen so old results never sit next to a new project.' },
+      { id: 'inspect', target: '#inspect', icon: 'search', title: 'Inspect a run', text: 'Enter the repository and the run you want to read. The inspector is read-only: it does not start workflows or download source code.' },
+      { id: 'observation', target: '[aria-label="Collected evidence"]', icon: 'file', title: 'What was reported', text: 'The run summary, each job\u2019s result and the exact commit. A job that succeeded is a reported success, not proof that the tests covered your requirement.' },
+      { id: 'limits', target: '.limits', icon: 'alert', title: 'What this does not prove', text: 'Read this before relying on a result. It lists what the source cannot show, such as test coverage or artifact identity.' },
+      { id: 'ci', target: '[aria-labelledby="ci-heading"]', icon: 'build', title: 'Results received from CI', text: 'Signed deliveries from registered CI senders, matched to a build and a test. Readiness can cite a matching delivery; it is never marked independently verified.' },
+      { id: 'senders', target: '[aria-labelledby="ci-sources-heading"]', icon: 'shield', title: 'Registered senders', text: 'Which CI senders may deliver evidence and the state of their signing keys. A revoked sender\u2019s deliveries stay on record but stop counting.' }
+    ];
   }
 }
 customElements.define('navyix-evidence-workbench', EvidenceWorkbench);

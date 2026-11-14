@@ -39,7 +39,7 @@ function breakdownList(items, label, logo) {
 /** AI usage analytics (owner/admin). Rows are response metadata only; costs are estimates from the price table. */
 class NavyixAiUsage extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'aiusage'; this.screenLabel = 'AI usage'; this.screenSheet = 'ai-usage.css';
+    super(); this.screenKey = 'aiusage'; this.screenLabel = 'AI usage'; this.screenSheet = 'ai-usage.css'; this.screenIntro = 'AI usage lists every provider call as metadata: tokens, estimated cost, time taken and the response status. Prompts and answers are not stored here, and costs are estimates, not a bill.';
     this.phase = 'loading'; this.error = ''; this.busy = false; this.orgs = []; this.orgId = ''; this.data = null; this.prices = null; this.catalogue = null; this.forbidden = false;
     const to = new Date(), from = new Date(Date.now() - 29 * 86400000);
     this.filters = { from: isoDay(from), to: isoDay(to), provider: '', model: '', projectId: '', user: '', status: '' }; this.initialization = 0;
@@ -143,7 +143,7 @@ class NavyixAiUsage extends NavyixScreen {
       ${row('Estimated cost', money(r.estimatedCost, r.currency))}${row('Time taken', r.latencyMs == null ? '—' : `${num(r.latencyMs)} ms`)}
       ${row('Provider request / response id', r.providerRequestId ? `<code>${esc(r.providerRequestId)}</code>` : '—')}${row('Finish reason', esc(r.finishReason || '—'))}
       ${row('Error', r.errorCode ? `<code>${esc(r.errorCode)}</code> ${esc(r.errorMessage || '')}` : '—')}</dl>
-      <p class="fine">API response: only metadata is stored. Request and response bodies contain organization content and are not kept.</p>${draft}`, actions: [{ label: 'Close', value: true }] });
+      <p class="fine">API response: only metadata is stored. Request and response bodies contain organization content and are not kept.</p>${draft}`, actions: [{ label: 'Close', value: true, variant: 'primary' }] });
   }
   filtersCard() {
     const rows = this.all?.rows || [], uniq = k => [...new Set(rows.map(r => r[k]).filter(Boolean))].sort();
@@ -190,6 +190,15 @@ class NavyixAiUsage extends NavyixScreen {
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to see AI usage', 'Organization owners and admins can see AI usage and cost estimates.');
     this.paint(`${this.hero('WORKSPACE / AI USAGE', 'AI usage and cost estimates.', 'Every provider call: tokens, context used, estimated cost, time taken and the provider’s response status.', 'Metadata only.', this.data && !this.forbidden ? kit.button({ label: 'Export CSV', variant: 'primary', action: 'csv', icon: 'download', disabled: !this.data.rows.length }) : '')}${failure}${body}`);
+  }
+  tourSteps() {
+    return [
+      { id: 'filters', target: '#filters', icon: 'filter', title: 'Filter the period', text: 'Choose dates, provider or model to narrow everything below. The summary, charts and call list all follow the same filters.' },
+      { id: 'summary', target: '[aria-labelledby="sum-title"]', icon: 'gauge', title: 'Summary', text: 'Calls, tokens and estimated cost for the current filter. The cost uses the price table below, so it is only as accurate as those prices.' },
+      { id: 'time', target: '[aria-labelledby="ts-title"]', icon: 'history', title: 'Over time', text: 'Usage per day with a text equivalent under each chart. Look for spikes, then narrow the filter to that day.' },
+      { id: 'calls', target: '[aria-labelledby="calls-title"]', icon: 'file', title: 'Calls', text: 'One row per provider call with its status. Sort or search to find a failed call. Export CSV at the top right downloads the same data.' },
+      { id: 'prices', target: '[aria-labelledby="price-title"]', icon: 'edit', title: 'Price table', text: 'Prices per million tokens used for the estimates. If you can edit them a form appears; otherwise the table is read-only. Change a price only to match your contract.' }
+    ];
   }
 }
 if (!customElements.get('navyix-ai-usage')) customElements.define('navyix-ai-usage', NavyixAiUsage);

@@ -7,7 +7,7 @@ const ROLE_HELP = { OWNER: 'Full control of the project.', ADMIN: 'Manages proje
 /** Project access panel. All decisions are rechecked by the backend/database. */
 export class ProjectTeamPanel extends NavyixScreen {
   constructor() {
-    super(); this.screenKey = 'team'; this.screenLabel = 'Team access'; this.screenSheet = 'team.css';
+    super(); this.screenKey = 'team'; this.screenLabel = 'Team access'; this.screenSheet = 'team.css'; this.screenIntro = 'Team access is where you decide who works on the selected project and with which role. Pick a project, read every member\'s current access, and change it with a confirmation.';
     this.busy = false; this.message = ''; this.dialogOpen = false;
     this.client = new ProjectTeamClient({ onSessionLost: () => { this.message = 'Session expired. Sign in again.'; this.closeDialogs(); this.render(); } });
     const config = {
@@ -71,7 +71,7 @@ export class ProjectTeamPanel extends NavyixScreen {
         <div aria-busy="${this.busy}">${this.table.html()}</div>
         <div class="screen-row pager-row">${kit.button({ label: 'First page', variant: 'ghost', size: 'sm', action: 'first', disabled: disabled || !c.after })}${kit.button({ label: 'Next page →', variant: 'ghost', size: 'sm', action: 'next', disabled: disabled || !c.next })}</div></section>
       ${c.members.length ? this.nextStep('Need someone who is not listed?', 'Invite them to the organization first, then grant project access here. Membership and project access stay separate.', `${this.link('invitations', 'Create an invitation')}<a class="btn k-btn k-ghost k-md" href="/workspace">Back to readiness</a>`) : this.nextStep('Start with an organization', 'Enter the organization ID, pick a project and open its team. Access changes always ask for confirmation.')}`;
-    this.paint(`${this.hero('TEAM & ACCESS · DESIGN · BUILD · TEST · READINESS', 'The right people.', 'Bring contributors and reviewers into your project, with explicit permissions and an audit trail.', 'The right access.', c.authenticated ? kit.button({ label: 'Open team', variant: 'primary', type: 'submit', icon: 'users', disabled: disabled || !c.projects.length, extra: 'form="team-project-form"' }) : '')}
+    this.paint(`${this.hero('TEAM & ACCESS · DESIGN · BUILD · TEST · READINESS', 'Project team access.', 'Bring contributors and reviewers into your project, with explicit permissions and an audit trail.', '', c.authenticated ? kit.button({ label: 'Open team', variant: 'primary', type: 'submit', icon: 'users', disabled: disabled || !c.projects.length, extra: 'form="team-project-form"' }) : '')}
       ${kit.alert({ tone: 'info', role: 'note', body: 'Project access only. Organization onboarding, invitations, and owner transfers are not available here.' })}
       ${this.message ? kit.alert({ tone: 'bad', role: 'alert', body: e(this.message) }) : ''}${pending}${body}`);
   }
@@ -121,6 +121,13 @@ export class ProjectTeamPanel extends NavyixScreen {
     if (action === 'retry') return this.work(async () => { await c.retry(); await this.refreshAfterSave(); });
     if (action === 'reload' || action === 'first' || action === 'next') return this.work(() => c.load(c.projectId, action === 'next' ? c.next : action === 'first' ? null : c.after));
     if (action === 'logout') return this.work(async () => { await c.logout(); clearTimeout(this.expiryTimer); this.channel?.postMessage('signed-out'); });
+  }
+  tourSteps() {
+    return [
+      { id: 'scope', target: '[aria-label="Organization and project"]', icon: 'building', title: 'Choose the organization and project', text: 'Pick the organization and project you want to look at, then open the team. Everything below applies to that one project only.' },
+      { id: 'members', target: '[data-k-table]', icon: 'users', title: 'Members and their access', text: 'Each row is a person in the organization with their organization role and their access to this project. A person can belong to the organization without any access to the project. Search, sort, or open a row for details.' },
+      { id: 'change', target: '[data-form="member"]', icon: 'shield', title: 'Change someone\u2019s access', text: 'Choose a project role and save. Every change asks you to confirm first, and the server checks it again. A row without this form is one you cannot change.' }
+    ];
   }
 }
 if (!customElements.get('navyix-project-team')) customElements.define('navyix-project-team', ProjectTeamPanel);

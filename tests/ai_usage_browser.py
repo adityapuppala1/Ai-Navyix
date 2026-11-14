@@ -52,7 +52,7 @@ def main():
             return Response.json({from:q.get('from'),to:q.get('to'),summary:summary(list),series:days,byProvider:by('provider'),byModel:by('model'),rows:list});}
           return Response.json({error:{code:'NOT_FOUND',message:'unknown'}},{status:404});
         };''')
-        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs', 'packages/browser-session/src/ai-client.mjs',
+        page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/releases.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs', 'packages/browser-session/src/ai-client.mjs',
                                             'apps/web/workbench/provider-logos.mjs', 'apps/web/workbench/ai-providers.mjs', 'apps/web/workbench/ai-usage.mjs']))
         page.evaluate("()=>{window.app=document.createElement('navyix-ai-usage');document.body.append(app);}")
         inject_css(page, 'navyix-ai-usage', 'ui-kit.css', 'screen.css', 'ai-usage.css')

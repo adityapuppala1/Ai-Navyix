@@ -39,3 +39,53 @@ test('command palette ranking groups results and requires all tokens', () => {
   assert.equal(kit.rankItems('zzz', items).length, 0); assert.ok(kit.rankItems('', items).length >= 3);
 });
 test('icon set covers every shell icon', () => { for (const n of ['dashboard', 'search', 'bell', 'sun', 'moon', 'calendar', 'chevron-right', 'x']) assert.ok(kit.icons.includes(n), n); });
+
+test('tour steps are filtered and worded by role; an unknown role (local preview) sees every step', () => {
+  const steps = [
+    { id: 'a', title: 'A', text: 'for all' },
+    { id: 'b', title: 'B', text: 'owner step', roles: ['OWNER'] },
+    { id: 'c', title: 'C', text: 'default', byRole: { VIEWER: 'viewer wording' } }
+  ];
+  assert.deepEqual(kit.tourFilter(steps, 'OWNER').map(s => s.id), ['a', 'b', 'c']);
+  assert.deepEqual(kit.tourFilter(steps, 'VIEWER').map(s => s.id), ['a', 'c']);
+  assert.equal(kit.tourFilter(steps, 'viewer').find(s => s.id === 'c').text, 'viewer wording');
+  assert.equal(kit.tourFilter(steps, 'OWNER').find(s => s.id === 'c').text, 'default');
+  assert.deepEqual(kit.tourFilter(steps, null).map(s => s.id), ['a', 'b', 'c']);
+  assert.deepEqual(kit.tourFilter(undefined, 'OWNER'), []);
+});
+test('tour memory works without storage and offers a page once per user', () => {
+  assert.equal(kit.tourStore.shouldOffer('team', 'ana@northwind.example'), true);
+  kit.tourStore.set('team', 'ana@northwind.example', 'offered');
+  assert.equal(kit.tourStore.shouldOffer('team', 'ana@northwind.example'), false);
+  assert.equal(kit.tourStore.shouldOffer('team', 'li@northwind.example'), true);
+  assert.equal(kit.tourStore.shouldOffer('members', 'ana@northwind.example'), true);
+  kit.tourStore.clear('team', 'ana@northwind.example');
+  assert.equal(kit.tourStore.shouldOffer('team', 'ana@northwind.example'), true);
+  globalThis.__navyixTourOff = true;
+  try { assert.equal(kit.tourStore.shouldOffer('new-page', 'x'), false); } finally { delete globalThis.__navyixTourOff; }
+});
+test('version comparison drives the What is new dot', () => {
+  assert.equal(kit.isNewer('0.9.0', null), true);
+  assert.equal(kit.isNewer('0.9.0', '0.4.0'), true);
+  assert.equal(kit.isNewer('0.9.0', '0.9.0'), false);
+  assert.equal(kit.isNewer('0.9.1', '0.9.0'), true);
+  assert.equal(kit.isNewer('0.9.0', '1.0.0'), false);
+  assert.equal(kit.isNewer('0.10.0', '0.9.0'), true);
+});
+test('release notes render escaped text with a not-proven list', () => {
+  const html = kit.releaseNotes([{ version: '1.2.3', date: '2026-01-02', name: 'N<b>', summary: 'S', highlights: ['<img src=x onerror=1>'], limits: ['L'] }], { current: '1.2.3' });
+  assert.ok(!html.includes('<img') && !html.includes('N<b>'));
+  assert.match(html, /Version 1\.2\.3/); assert.match(html, /What is not proven/); assert.match(html, /Current/);
+});
+test('whole-app tour chain only matches the current page and advances', () => {
+  const store = new Map(); globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+  try {
+    assert.equal(kit.tourChain.at('/workspace'), null);
+    kit.tourChain.start(['/workspace', '/workspace/team']);
+    assert.deepEqual(kit.tourChain.at('/workspace'), { next: '/workspace/team' });
+    assert.equal(kit.tourChain.at('/workspace/team'), null);
+    kit.tourChain.advance();
+    assert.deepEqual(kit.tourChain.at('/workspace/team'), { next: null });
+    kit.tourChain.clear(); assert.equal(kit.tourChain.at('/workspace/team'), null);
+  } finally { delete globalThis.sessionStorage; }
+});
