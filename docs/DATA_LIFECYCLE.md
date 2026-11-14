@@ -135,7 +135,7 @@ request blocks restore and can be cancelled while open. One open-or-completed re
 | Member email on this organization's invitation rows (addressed to them or accepted by them) | **Pseudonymised** to `erased-<invitation id>@erased.invalid` | Invitation rows are referenced by receipts; deleting them would break history |
 | `User` email, OIDC issuer and subject — **only if** the person has no membership in any other organization | **Pseudonymised** (`erased-<user id>@erased.invalid`, issuer `urn:navyix:erased`, subject = user ID) and `active=false` | The identity-provider account no longer maps to Navyix; a later sign-in is a stranger with no access |
 | `User` row when the person is still a member elsewhere | **Kept unchanged** in the database (receipt says `retain-shared`) | It is another organization's data too; erase there separately |
-| Email shown to **this** organization (member list, export `members`) | **Always the pseudonym** `erased-<user id>@erased.invalid` once the request is completed, shared identity or not | Computed at read time from the completed request; other organizations the person belongs to keep seeing their real email |
+| Email shown to **this** organization (member list, export `members`, project Team access list, AI approval/run/decision `createdBy`/`decidedBy`) | **Always the pseudonym** `erased-<user id>@erased.invalid` once the request is completed, shared identity or not | Computed at read time from the completed request by one shared SQL helper (see "Erasure display"); other organizations the person belongs to keep seeing their real email |
 | `Membership` row (role, inactive), member status, project-access rows | Kept | They hold only internal UUIDs; constraints and audit refer to them |
 | Audit events | **Kept, never edited**; one new `organization.member.erasure.complete` row (actor NULL = operator) | Audit integrity: history stays complete and append-only; it refers to the internal UUID, which becomes a pseudonym once the email/subject are gone. Audit metadata contains no emails by design |
 | Workflow records, saved assessments, AI runs, receipts | Kept | They reference the UUID only. **Free text people typed into records (e.g. a name in a requirement) is not scanned or changed** |
@@ -164,11 +164,47 @@ request blocks restore and can be cancelled while open. One open-or-completed re
    can create and cancel requests but can never complete them (row policy + column grants).
 4. Store the printed JSON receipt (IDs and counts only) in the change record.
 
-Known remaining read paths outside the lifecycle code that still show the real email of a *shared* identity in
-this organization: the project Team access list (`navyix_team`, `email` of project members incl. inactive grants)
-and AI approval/run/decision `createdBy`/`decidedBy` (`navyix_ai`). For a non-shared identity they show the
-pseudonym because the `User` row itself is pseudonymised. Invitations are pseudonymised by the script; the
-organization directory and evidence journal do not display member emails.
+### Erasure display (migration `202611140011_erasure_display`)
+
+The former gap (Team access list and AI `createdBy`/`decidedBy` still showing a *shared* identity's real email in
+the erasing organization) is closed. Every read path that shows a member's email now goes through one helper,
+`navyix_lifecycle.member_email(org, user, email)`, which returns `erased-<user id hex>@erased.invalid` when this
+organization has a `completed` erasure request for that user, otherwise the email unchanged.
+
+Why this shape: `erasure_request` has forced RLS and only `navyix_lifecycle_executor` may read it. Instead of
+granting the team or AI executors SELECT on the table (or a policy on it), the helper is `SECURITY DEFINER`, owned by
+`navyix_lifecycle_executor`, runs with `row_security=on`, and **refuses any organization other than the one bound
+in the transaction** (`navyix.org_id`), so it can answer only "is this user erased in *my* organization", only as
+the substituted value. EXECUTE is granted to `navyix_team_executor` and `navyix_ai_executor` (NOLOGIN roles that
+own the calling definer functions), never to `navyix_runtime` or PUBLIC; those two roles get schema USAGE only, no
+table privilege. `navyix_team.directory`, `navyix_ai.execute` and `navyix_lifecycle.execute` were replaced in place
+with the same owner, signature, `SECURITY DEFINER`, `search_path`, `row_security` and single runtime EXECUTE grant;
+a unit test checks the bodies differ from the previous definitions only in the email expressions.
+
+Read paths checked (result):
+
+| Path | Shows email? | Result |
+|---|---|---|
+| `navyix_lifecycle.execute` `members`, export `members` page | yes | via helper (behaviour as in 202611140010) |
+| `navyix_team.directory` (Team access list, incl. inactive grants) | yes | **fixed**, via helper |
+| `navyix_team.change_member` result/receipt | no | no change |
+| `navyix_ai.execute` `approvals` `createdBy`, `runs` `createdBy`, `run.get`/`run.complete` `createdBy` and decisions `decidedBy` | yes | **fixed**, via helper |
+| `navyix_ai` stored receipts (`approval.create/revoke`, `decision.record`) | no (IDs only) | no change |
+| `navyix_invitations.execute` `list`; lifecycle export `invitations` | invitation address | rows are pseudonymised in place by the operator script (addressed to or accepted by the member in this organization) |
+| `navyix_lifecycle.execute` export `auditEvents`, `erasureRequests`, `projects.access` | no (UUIDs only) | no change |
+| Organization directory (`organization-directory.mjs`) | no (own memberships only) | no change |
+| Workflow/evidence-journal repositories (`repository.mjs`, `evidence-journal-repository.mjs`) | no (actor UUID; caller's own row only) | no change |
+| Workflow state, snapshots, journal records | no (actor UUIDs) | no change; free text typed by people is not scanned |
+
+Not covered: emails inside free text, backups, external logs and browser sessions (as above).
+
+Executed 2026-11-14 (local): `packages/server/test/erasure-display.test.mjs` (4 static checks) passed.
+`packages/server/test/erasure-display-live.test.mjs` passed in `node scripts/integration-lab.mjs --run --full`
+(122/122 live tests, full build passed). It covers a person in orgs A and B, removed and erased in A with the
+identity retained. In A, the Team list (inactive grant), AI approvals, runs, run `createdBy` and decision
+`decidedBy` all show the pseudonym. B shows the real email everywhere. It also checks that the runtime role cannot
+call the helper or read erasure rows, and that the replaced functions keep their owners, `SECURITY DEFINER`,
+`search_path` and single runtime grant. Not proven: behaviour on a production database or with real customer data.
 
 An erased member cannot be restored; re-adding the person later means a new invitation and a new identity.
 
@@ -239,9 +275,9 @@ qualified reviewer to confirm.
 ## Verification
 
 ```sh
-node --test packages/server/test/lifecycle*.test.mjs packages/browser-session/test/lifecycle.test.mjs scripts/test/data-lifecycle.test.mjs
+node --test packages/server/test/lifecycle*.test.mjs packages/server/test/erasure-display*.test.mjs packages/browser-session/test/lifecycle.test.mjs scripts/test/data-lifecycle.test.mjs
 python tests/members_browser.py
-node scripts/integration-lab.mjs --run --full --report .navyix/<new-report>.json   # lifecycle-live + lifecycle-remainders-live
+node scripts/integration-lab.mjs --run --full --report .navyix/<new-report>.json   # lifecycle-live + lifecycle-remainders-live + erasure-display-live
 node scripts/connected-lab.mjs --run --report .navyix/<new-report>.json             # real Keycloak + browser
 ```
 
