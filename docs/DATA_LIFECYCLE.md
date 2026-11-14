@@ -1,9 +1,10 @@
-# Organization data lifecycle (G4) — members, usage, export, deletion and retention
+# Organization data lifecycle (G4) — members, ownership, usage, export, erasure, deletion and retention
 
 Opt-in increment. Disabled unless `NAVYIX_API_ENABLED=true` **and** `NAVYIX_LIFECYCLE_ENABLED=true` on the API
-(and `NAVYIX_BROWSER_ENABLED=true` + `NAVYIX_LIFECYCLE_ENABLED=true` on the web for the screen). Migration
-`202611130008_customer_lifecycle` must be applied by the migration administrator first; the API refuses to
-start the feature (`assertRuntime`) if the migration, forced RLS or the restricted function owner is missing.
+(and `NAVYIX_BROWSER_ENABLED=true` + `NAVYIX_LIFECYCLE_ENABLED=true` on the web for the screen). Migrations
+`202611130008_customer_lifecycle` and `202611140010_lifecycle_remainders` must be applied by the migration
+administrator first; the API refuses to start the feature (`assertRuntime`) if a migration, forced RLS on all four
+lifecycle tables or the restricted function owner is missing.
 
 Nothing here is legal advice. The retention periods below are **operational defaults for the pilot**, not
 statements about any law or contract. Each customer agreement and the applicable law decide the real
@@ -16,9 +17,13 @@ obligations; a qualified reviewer must confirm them before production use.
 | List members | OWNER, ADMIN | `GET orgs/:org/lifecycle/members?after&limit` | Email, role, status (`active`/`suspended`/`removed`), member revision, `changeable` |
 | Suspend | OWNER (anyone except self); ADMIN (contributor/reviewer/viewer only) | `POST orgs/:org/lifecycle/members/:user/suspend` `{expectedRevision}` | `Membership.active=false`. Reversible. |
 | Reactivate | same | `.../reactivate` | Only from `suspended`. Restores organization membership; existing project grants apply again. |
-| Remove | same | `.../remove` | `Membership.active=false` **and** every project grant in the organization switched off. Not reversible in the product. |
+| Remove | same | `.../remove` | `Membership.active=false` **and** every project grant in the organization switched off. Reversible only by an owner restore (below). |
+| Restore a removed member | OWNER | `.../restore` `{expectedRevision}` | Only from `removed`, account active, no erasure request. Membership active again **as VIEWER**; project grants stay off. |
+| Transfer ownership | OWNER | `.../transfer-ownership` `{expectedRevision}` | Target (active, not already owner, not self) becomes OWNER; the acting owner becomes ADMIN, atomically. |
+| Request member erasure | OWNER | `POST orgs/:org/lifecycle/members/:user/erasure-requests` `{expectedRevision, reason}` | Records a request for a **removed** member. **Erases nothing**; an operator processes it. |
+| Cancel erasure request | OWNER | `POST orgs/:org/lifecycle/erasure-requests/:id/cancel` `{}` | Closes an open erasure request. |
 | Usage | OWNER, ADMIN | `GET orgs/:org/lifecycle/usage` | Counts from stored rows; see below. |
-| Export | OWNER | `POST orgs/:org/lifecycle/export` `{}` | Bounded JSON of the organization's records; audited. |
+| Export | OWNER | `POST orgs/:org/lifecycle/export` `{}` | Paged JSON of the organization's records (up to 15 MB); audited. |
 | Request deletion | OWNER | `POST orgs/:org/lifecycle/deletion-requests` `{reason, confirmSlug}` | Records a request. **Deletes nothing.** |
 | Cancel deletion request | OWNER | `POST orgs/:org/lifecycle/deletion-requests/:id/cancel` `{}` | Closes the open request. |
 
@@ -33,14 +38,26 @@ Retrying with the same key returns the original result; reusing it for a differe
 - **Last owner**: an organization always keeps one active owner (`409 LAST_OWNER`).
 - **No self-lockout**: nobody suspends or removes their own membership (`409 SELF_CHANGE`; the sole owner
   gets `LAST_OWNER`).
-- Administrators cannot change owners or other administrators (`403 ROLE_FORBIDDEN`).
+- Administrators cannot change owners or other administrators (`403 ROLE_FORBIDDEN`). Restore, ownership
+  transfer and erasure requests are owner-only; for administrators they are `404` like export and deletion.
+- **Ownership transfer** never leaves zero owners: under the organization row lock the target becomes OWNER first
+  and the acting owner becomes ADMIN in the same transaction. Self-transfer is `409 SELF_CHANGE`; a target that is
+  already an owner, suspended, removed or account-disabled is `409 INVALID_TRANSITION`. Both members' revisions
+  increase. Authority is rechecked before replay, so the former owner cannot replay the transfer. Two concurrent
+  transfers by one owner: one wins, the other is refused (`404` or `409 CONFLICT`) — executed in the live suite.
+  Decision to confirm: the former owner becomes **ADMIN** (not VIEWER, and not a second owner).
+- **Restore** brings a removed member back as **VIEWER** (least privilege); their former role and project grants
+  are not restored (grant again on Team access). Refused with `409 ERASURE_RECORDED` while an erasure is
+  requested or after it completed, and `409 INVALID_TRANSITION` if the member is not removed or the account is
+  disabled.
 - Removal refuses to leave a project without an active project owner/administrator (`409 SOLE_PROJECT_ADMIN`);
   grant another project administrator on Team access first. Suspension is not blocked by this rule (it is the
   emergency action) and is reversible.
 - Expected revision: every change must carry the member revision shown in the list (`409 CONFLICT` if stale).
 - Authorization is rechecked **before** an idempotent replay: a suspended administrator cannot recover an
   earlier result.
-- Every change writes an `AuditEvent` (`organization.member.suspend|reactivate|remove`, actor, before/after,
+- Every change writes an `AuditEvent` (`organization.member.suspend|reactivate|remove|restore`,
+  `organization.ownership.transfer`, `organization.member.erasure.request|cancel`; actor, before/after, roles,
   revision, request ID/hash) in the same transaction as the change and its receipt.
 - Cross-organization requests return `404` without revealing whether the organization exists.
 
@@ -53,7 +70,7 @@ browser session cookie stays valid as a session, but every organization-scoped r
 Removing someone from the identity provider is a separate, provider-side step.
 
 A removed member cannot rejoin through a new invitation (the invitation function refuses an existing inactive
-membership). Restoring a removed member is an administrative operation.
+membership). An owner restores them instead (as VIEWER).
 
 ## Usage visibility
 
@@ -74,16 +91,86 @@ No billing, plan or payment logic exists. Commercial limits need separate confir
 
 ## Export
 
-`navyix-organization-export/1` JSON: organization (id, name, slug, createdAt), members (id, email, role,
+`navyix-organization-export/2` JSON: organization (id, name, slug, createdAt), members (id, email, role,
 status), projects with their workflow state and project-access rows, saved assessments, saved GitHub
-observations, invitations (**without token hashes**), deletion requests and the latest 2000 audit events.
+observations, invitations (**without token hashes**), deletion requests, member erasure requests (IDs and states,
+no reason text) and the latest 2000 audit events (metadata not included). `/2` has the same sections as `/1`
+plus `erasureRequests`; `limits` now states `storedBytes` and `documentBytes`.
 
-- Owner only; each export writes an `organization.export` audit event with the byte size.
-- Bounded: refused with `413 EXPORT_TOO_LARGE` when stored workflow/snapshot/observation JSON exceeds 3 MB or
-  the document exceeds 3.5 MB (the browser boundary accepts at most 4 MB). Larger organizations need the
-  administrative export (a `pg_dump` filtered by organization performed by an operator) — not automated.
-- The browser saves the file locally (`navyix-export-<slug>-<date>.json`); nothing is stored server-side.
-- Export is a POST (CSRF-protected) because it writes an audit record.
+**Large-export design (paged, one transaction).** The former single `jsonb` document was capped at 3.5 MB because
+the browser boundary read at most 4 MB. Now the API (`PrismaLifecycleRepository.exportDocument`) opens **one**
+serializable transaction (50 s), calls the guarded function once for the audited header (`export`: owner check,
+stored-size check, `organization.export` audit row, small sections) and then reads the large sections page by
+page (`export.page`: members 500, projects 4, saved assessments 20, GitHub observations 100 per page, keyset
+cursors). It assembles the document in memory and returns it as one JSON response. Consequences:
+
+- One consistent snapshot; the audit row commits only together with a complete read. A refused or failed export
+  rolls back and is not audited.
+- `export.page` is refused unless **this transaction** already wrote the caller's export audit row with the same
+  request ID (checked with the row's `xmin` against `pg_current_xact_id()`), so pages cannot be read unaudited.
+- Limits: refused with `413 EXPORT_TOO_LARGE` before anything is read when stored workflow/snapshot/observation
+  JSON exceeds **12 MB**, or while assembling when the document would exceed **15 MB**. The browser boundary
+  reads at most **16 MB** for this one route (60 s), every other route keeps its 4 MB/15 s bound; the browser
+  client allows 90 s. Larger organizations still need the operator's administrative export (not automated).
+- The export takes **no** organization row lock (members/usage never did): one serializable transaction gives a
+  consistent snapshot, so a long export does not block member changes or invitation acceptance. Mutations keep
+  `FOR UPDATE`.
+- Timeouts: API export transaction **50 s** < browser boundary 60 s < browser client 90 s, so an export that is
+  too slow fails as a whole, rolls back, and is not audited.
+- Not streamed: the API and the browser boundary each hold the document in memory once (≤ 16 MB). Streaming was
+  not needed for these bounds and would have added partial-response failure modes.
+- The browser saves the file locally (`navyix-export-<slug>-<date>.json`, compact JSON); nothing is stored
+  server-side. Export is a POST (CSRF-protected) because it writes an audit record.
+
+## Member personal-data erasure: request, then operator procedure
+
+For a person who has left while the organization continues. Self-service never erases anything: an owner first
+**removes** the member, then records an erasure request with a reason (Members screen, confirmation dialog). The
+request blocks restore and can be cancelled while open. One open-or-completed request per member.
+
+### What is erased, pseudonymised and kept
+
+| Data | Treatment | Why |
+| --- | --- | --- |
+| Member email on this organization's invitation rows (addressed to them or accepted by them) | **Pseudonymised** to `erased-<invitation id>@erased.invalid` | Invitation rows are referenced by receipts; deleting them would break history |
+| `User` email, OIDC issuer and subject — **only if** the person has no membership in any other organization | **Pseudonymised** (`erased-<user id>@erased.invalid`, issuer `urn:navyix:erased`, subject = user ID) and `active=false` | The identity-provider account no longer maps to Navyix; a later sign-in is a stranger with no access |
+| `User` row when the person is still a member elsewhere | **Kept unchanged** in the database (receipt says `retain-shared`) | It is another organization's data too; erase there separately |
+| Email shown to **this** organization (member list, export `members`) | **Always the pseudonym** `erased-<user id>@erased.invalid` once the request is completed, shared identity or not | Computed at read time from the completed request; other organizations the person belongs to keep seeing their real email |
+| `Membership` row (role, inactive), member status, project-access rows | Kept | They hold only internal UUIDs; constraints and audit refer to them |
+| Audit events | **Kept, never edited**; one new `organization.member.erasure.complete` row (actor NULL = operator) | Audit integrity: history stays complete and append-only; it refers to the internal UUID, which becomes a pseudonym once the email/subject are gone. Audit metadata contains no emails by design |
+| Workflow records, saved assessments, AI runs, receipts | Kept | They reference the UUID only. **Free text people typed into records (e.g. a name in a requirement) is not scanned or changed** |
+| Backups, identity provider account, browser sessions, external logs | Not touched | Same limits as organization deletion (below) |
+
+### Operator procedure (manual, explicit)
+
+1. Verify the request out of band (the owner on the request, the person's identity).
+2. Dry run (read-only; prints IDs, the plan and counts, never emails):
+
+   ```sh
+   cd apps/api
+   MIGRATION_DATABASE_URL=<RLS-exempt admin login> node scripts/process-member-erasure.mjs --request <erasure-request-id>
+   ```
+
+3. Execute (all required; anything missing or mismatched aborts before any change; 72-hour cooling-off after the
+   request unless `--allow-early` with a documented owner confirmation):
+
+   ```sh
+   MIGRATION_DATABASE_URL=<admin> CONFIRM_MEMBER_ERASURE=<organization-id> \
+     node scripts/process-member-erasure.mjs --request <id> --execute --confirm-user <member-user-id>
+   ```
+
+   One serializable transaction re-checks that the request is open and the member is still removed, then
+   pseudonymises as above, marks the request `completed` and appends the completion audit row. The executor role
+   can create and cancel requests but can never complete them (row policy + column grants).
+4. Store the printed JSON receipt (IDs and counts only) in the change record.
+
+Known remaining read paths outside the lifecycle code that still show the real email of a *shared* identity in
+this organization: the project Team access list (`navyix_team`, `email` of project members incl. inactive grants)
+and AI approval/run/decision `createdBy`/`decidedBy` (`navyix_ai`). For a non-shared identity they show the
+pseudonym because the `User` row itself is pseudonymised. Invitations are pseudonymised by the script; the
+organization directory and evidence journal do not display member emails.
+
+An erased member cannot be restored; re-adding the person later means a new invitation and a new identity.
 
 ## Deletion: request, then operator procedure
 
@@ -110,7 +197,7 @@ can be cancelled while open. One open request per organization.
      node scripts/process-deletion-request.mjs --request <id> --execute --confirm-slug <org-slug>
    ```
 
-   One serializable transaction deletes the organization's rows child-first (lifecycle/invitation records,
+   One serializable transaction deletes the organization's rows child-first (lifecycle/erasure/invitation records,
    GitHub observations, snapshots, commands, workflow states, reserved normalized tables, project access,
    projects, AI-source grants, memberships, audit events, the deletion request, the organization). It then
    deletes `User` rows of former members **only** if nothing else (another organization's membership,
@@ -139,26 +226,30 @@ application, startup, CI or any schedule.
 | --- | --- | --- |
 | Organization records while active | Kept until the owner requests deletion | No automatic expiry |
 | Suspended/removed memberships | Kept with the organization (audit/traceability) | Removal is not erasure |
+| Open member erasure request | Processed no earlier than 72 hours after the request | Cooling-off; restore is blocked meanwhile |
 | Invitation records | Kept (bounded to 200/org) | Codes are never stored; only hashes |
 | Audit events | Kept with the organization | Deleted by the operator procedure |
 | Open deletion request | Processed no earlier than 72 hours after the request | Cooling-off for mistaken requests |
 | Backups | Per the deployment's backup policy | Not configured here |
 
-Erasure of an individual member's personal data **while the organization continues** (email on `User`, audit
-actor IDs) is not implemented; it needs a policy decision about audit integrity and is listed as remaining work.
+Erasure of an individual member's personal data while the organization continues is described above; the
+choice to pseudonymise (not delete) and to keep audit rows unchanged is a policy decision for the owner and a
+qualified reviewer to confirm.
 
 ## Verification
 
 ```sh
-node --test packages/server/test/lifecycle*.test.mjs packages/browser-session/test/lifecycle.test.mjs
+node --test packages/server/test/lifecycle*.test.mjs packages/browser-session/test/lifecycle.test.mjs scripts/test/data-lifecycle.test.mjs
 python tests/members_browser.py
-node scripts/integration-lab.mjs --run --full --report .navyix/<new-report>.json   # includes lifecycle-live.test.mjs
+node scripts/integration-lab.mjs --run --full --report .navyix/<new-report>.json   # lifecycle-live + lifecycle-remainders-live
 node scripts/connected-lab.mjs --run --report .navyix/<new-report>.json             # real Keycloak + browser
 ```
 
 ## Rollback
 
-Set `NAVYIX_LIFECYCLE_ENABLED=false` on API and web. Keep the migration and its records; do not drop
-lifecycle tables or weaken policies to roll back the interface. Suspensions already applied remain in effect
+Set `NAVYIX_LIFECYCLE_ENABLED=false` on API and web. Keep the migrations and their records; do not drop
+lifecycle tables or weaken policies to roll back the interface. Migration `202611140010` replaces the guarded
+function in place; an API build older than it expects export format `/1` and must not run against it with the
+feature enabled (its export would fail closed). Suspensions already applied remain in effect
 (they are ordinary `Membership.active=false` rows) until an owner reactivates them with the feature enabled or
 an operator changes them administratively.
