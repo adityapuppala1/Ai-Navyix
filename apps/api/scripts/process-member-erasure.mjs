@@ -59,9 +59,15 @@ export async function processErasure(db, options, { confirmOrg, now = new Date()
     // navyix_lifecycle.member_email, so they are counted for the receipt and never rewritten (provenance stays immutable).
     const [{ count: ciRegistrations }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS count FROM navyix_ci.registration
       WHERE org_id=$1::uuid AND (created_by=$2::uuid OR revoked_by=$2::uuid)`, request.orgId, request.userId);
+    // AI keys and usage rows also keep only the user ID; screens show the erasure pseudonym through member_email.
+    // Usage rows are immutable metadata and are counted, never rewritten.
+    const [{ count: aiCredentials }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS count FROM navyix_byok.credential
+      WHERE org_id=$1::uuid AND (created_by=$2::uuid OR updated_by=$2::uuid)`, request.orgId, request.userId);
+    const [{ count: aiUsageRows }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS count FROM navyix_byok.usage
+      WHERE org_id=$1::uuid AND actor_id=$2::uuid`, request.orgId, request.userId);
     const identity = otherMemberships === 0 ? 'pseudonymise' : 'retain-shared';
     const receipt = { erasureRequestId: request.id, organizationId: request.orgId, userId: request.userId,
-      requestedAt: new Date(request.requestedAt).toISOString(), plan: { identity, otherMemberships, invitations, ciRegistrations } };
+      requestedAt: new Date(request.requestedAt).toISOString(), plan: { identity, otherMemberships, invitations, ciRegistrations, aiCredentials, aiUsageRows } };
     if (!options.execute) return { mode: 'dry-run', ...receipt };
     if (confirmOrg !== request.orgId || options.confirmUser !== request.userId) throw new Error('Confirmation does not match this request’s organization ID and member ID.');
     const ageHours = (now.getTime() - new Date(request.requestedAt).getTime()) / 3_600_000;

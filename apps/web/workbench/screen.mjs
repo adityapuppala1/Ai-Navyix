@@ -11,7 +11,9 @@ export const SCREEN_SECTIONS = Object.freeze([
   { key: 'history', label: 'Saved observations', icon: 'history', href: '/workspace/evidence/history' },
   { key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations' },
   { key: 'members', label: 'Members & data', icon: 'users', href: '/workspace/members' },
-  { key: 'assistant', label: 'AI drafts', icon: 'sparkles', href: '/workspace/assistant' }
+  { key: 'assistant', label: 'AI drafts', icon: 'sparkles', href: '/workspace/assistant' },
+  { key: 'aiproviders', label: 'AI providers', icon: 'shield', href: '/workspace/assistant/providers' },
+  { key: 'aiusage', label: 'AI usage', icon: 'gauge', href: '/workspace/assistant/usage' }
 ]);
 const sheet = name => `<link rel="stylesheet" href="${new URL('./' + name, import.meta.url).href}">`;
 /** Interface preferences live in sessionStorage, as in the connected workbench (never the local-preview store). */

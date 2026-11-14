@@ -1,5 +1,5 @@
 import { BrowserWorkspace } from './client.mjs';
-import { AiClient } from './ai-client.mjs';
+import { AiClient, AiAdminClient } from './ai-client.mjs';
 import { kit } from './ui-kit.mjs';
 import { NavyixScreen } from './screen.mjs';
 const esc = kit.esc;
@@ -15,7 +15,8 @@ class NavyixAssistant extends NavyixScreen {
   constructor() {
     super(); this.screenKey = 'assistant'; this.screenLabel = 'AI drafts'; this.screenSheet = 'assistant.css';
     this.phase = 'loading'; this.error = ''; this.busy = false; this.orgs = []; this.purpose = 'gap_review'; this.editing = null; this.prefill = null; this.initialization = 0;
-    this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new AiClient(this.api);
+    this.api = new BrowserWorkspace({ onSessionLost: () => this.signedOut() }); this.client = new AiClient(this.api); this.admin = new AiAdminClient(this.api);
+    this.credentials = []; this.binding = 'env'; this.deepLink = /^#run=([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(location.hash || '');
     this.shadowRoot.addEventListener('click', e => { void this.click(e); });
     this.shadowRoot.addEventListener('submit', e => { void this.submit(e); });
     this.shadowRoot.addEventListener('change', e => this.change(e));
@@ -53,9 +54,23 @@ class NavyixAssistant extends NavyixScreen {
   }
   change(event) {
     const t = event.target;
-    if (t.id === 'org' && t.value) void this.task(() => this.client.load(t.value));
-    else if (t.id === 'project' && t.value) { this.editing = null; this.prefill = null; void this.task(() => this.client.selectProject(t.value)); }
+    if (t.id === 'org' && t.value) void this.task(async () => { await this.client.load(t.value); await this.loadCredentials(); });
+    else if (t.id === 'binding') { this.binding = t.value; this.render(); }
+    else if (t.id === 'project' && t.value) { this.editing = null; this.prefill = null; void this.task(async () => { await this.client.selectProject(t.value); await this.followDeepLink(); }); }
     else if (t.id === 'purpose') { this.purpose = t.value; this.render(); }
+  }
+  /** Organization keys for the approval form (owners only; others never see credentials). */
+  async loadCredentials() {
+    this.credentials = []; this.binding = this.client.status?.provider ? 'env' : '';
+    if (!this.client.status?.byok) return;
+    try { this.admin.bind(this.client.orgId); this.credentials = (await this.admin.credentials()).credentials.filter(c => c.state === 'active'); }
+    catch (e) { if (e.status !== 403 && e.status !== 404 && e.status !== 409) throw e; }
+    if (!this.binding && this.credentials.length) this.binding = this.credentials[0].id;
+  }
+  /** "Open the stored draft" from the usage page: #run=<projectId>/<runId>. */
+  async followDeepLink() {
+    const d = this.deepLink; if (!d || d[1].toLowerCase() !== this.client.projectId) return;
+    this.deepLink = null; await this.client.openRun(d[2].toLowerCase());
   }
   async reloadProject() {
     await this.client.refreshStatus();
@@ -69,7 +84,9 @@ class NavyixAssistant extends NavyixScreen {
     const data = new FormData(form);
     if (form.id === 'approval-form') {
       const s = this.client.status;
-      const value = { sources: data.getAll('sources'), purposes: data.getAll('purposes'), provider: s.provider, model: s.model, region: String(data.get('region') || ''), retention: String(data.get('retention') || '').trim() };
+      const cred = this.credentials.find(c => c.id === this.binding);
+      const binding = cred ? { provider: cred.provider, model: String(data.get('model') || '').trim(), credentialId: cred.id } : { provider: s.provider, model: s.model };
+      const value = { sources: data.getAll('sources'), purposes: data.getAll('purposes'), ...binding, region: String(data.get('region') || ''), retention: String(data.get('retention') || '').trim() };
       await this.task(async () => { await this.client.createApproval(value); await this.reloadProject(); this.notify('Approval recorded', 'The approval is audited. Revoke it at any time; revocation applies to the next run immediately.', 'good'); });
     } else if (form.id === 'run-form') {
       const value = { purpose: String(data.get('purpose')), approvalId: String(data.get('approvalId') || ''), assessmentId: String(data.get('assessmentId') || ''), note: String(data.get('note') || '') };
@@ -122,22 +139,32 @@ class NavyixAssistant extends NavyixScreen {
     const s = this.client.status; if (!s) return '';
     const meter = (label, used, max) => `<div class="usage-item"><dt>${label}</dt><dd><strong>${used}</strong><small>of ${max} per rolling 24 hours</small><meter min="0" max="${max}" value="${Math.min(used, max)}" aria-label="${label} ${Math.round(used / max * 100)}% used"></meter></dd></div>`;
     const fake = s.fake ? kit.alert({ tone: 'warn', role: 'status', title: 'Fake provider active', body: 'Drafts come from a deterministic test adapter, not a language model. They prove the guardrails only.' }) : '';
-    return `<section class="screen-card" aria-labelledby="ai-status"><div class="screen-head"><div><h2 id="ai-status">Provider and budget</h2><p>${esc(s.provider)} · <code>${esc(s.model)}</code> ${s.fake ? kit.badge('FAKE', 'warn') : ''}</p></div></div>${fake}<dl class="usage">${meter('Runs', s.usage.requests, s.limits.dailyRequests)}${meter('Estimated tokens', s.usage.tokens, s.limits.dailyTokens)}</dl><p class="fine">Counted from stored runs, including failed and discarded ones. Estimates, not a bill.</p></section>`;
+    return `<section class="screen-card" aria-labelledby="ai-status"><div class="screen-head"><div><h2 id="ai-status">Provider and budget</h2><p>${s.provider ? `${esc(s.provider)} · <code>${esc(s.model)}</code>` : 'Organization keys only'} ${s.fake ? kit.badge('FAKE', 'warn') : ''}${s.byok ? ' · organization keys available' : ''}</p></div><div class="screen-row">${this.link('aiproviders', 'AI providers')}${this.link('aiusage', 'AI usage')}</div></div>${fake}<dl class="usage">${meter('Runs', s.usage.requests, s.limits.dailyRequests)}${meter('Estimated tokens', s.usage.tokens, s.limits.dailyTokens)}</dl><p class="fine">Counted from stored runs, including failed and discarded ones. Estimates, not a bill.</p></section>`;
   }
   approvalsCard() {
-    const c = this.client, s = c.status, owner = c.actorRole === 'OWNER', disabled = this.busy || Boolean(c.pending);
-    const rows = c.approvals.map(a => `<tr data-approval="${esc(a.id)}"><td>${kit.badge(a.state, a.state === 'active' ? 'good' : 'neutral')}</td><td>${a.purposes.map(p => esc(PURPOSE[p] || p)).join('<br>')}</td><td>${a.sources.map(x => esc(SOURCE[x] || x)).join(', ')}</td><td><code>${esc(a.provider)}/${esc(a.model)}</code><small>Region ${esc(a.region)} · ${esc(a.retention)}</small></td><td><small>${esc(a.createdBy || '')}</small></td><td>${owner && a.state === 'active' ? kit.button({ label: 'Revoke', variant: 'danger', size: 'sm', action: 'revoke', extra: `data-id="${esc(a.id)}"`, disabled }) : ''}</td></tr>`).join('');
+    const c = this.client, owner = c.actorRole === 'OWNER', disabled = this.busy || Boolean(c.pending);
+    const rows = c.approvals.map(a => `<tr data-approval="${esc(a.id)}"><td>${kit.badge(a.state, a.state === 'active' ? 'good' : 'neutral')}</td><td>${a.purposes.map(p => esc(PURPOSE[p] || p)).join('<br>')}</td><td>${a.sources.map(x => esc(SOURCE[x] || x)).join(', ')}</td><td><code>${esc(a.provider)}/${esc(a.model)}</code><small>${a.credentialId ? `Key: ${esc(a.credentialLabel || 'organization key')}${a.credentialState && a.credentialState !== 'active' ? ` (${esc(a.credentialState)})` : ''} · ` : ''}Region ${esc(a.region)} · ${esc(a.retention)}</small></td><td><small>${esc(a.createdBy || '')}</small></td><td>${owner && a.state === 'active' ? kit.button({ label: 'Revoke', variant: 'danger', size: 'sm', action: 'revoke', extra: `data-id="${esc(a.id)}"`, disabled }) : ''}</td></tr>`).join('');
     const table = rows ? `<div class="k-table-wrap"><table class="k-table"><thead><tr><th>State</th><th>Purposes</th><th>Sources</th><th>Provider, region, retention</th><th>Approved by</th><th><span class="sr-only">Action</span></th></tr></thead><tbody>${rows}</tbody></table></div>`
       : kit.emptyState({ ic: 'shield', title: 'No approvals for this project', description: owner ? 'Approve sources below before anyone can run a review.' : 'Ask an organization owner to approve sources for this project.' });
     const form = owner ? `<form id="approval-form" class="approval-form"><fieldset ${disabled ? 'disabled' : ''}><legend>New approval</legend>
       <div class="checks"><span class="group-label">Purposes</span>${Object.entries(PURPOSE).map(([v, l]) => kit.checkbox({ label: l, name: 'purposes', value: v, checked: v === 'gap_review' })).join('')}</div>
       <div class="checks"><span class="group-label">Source types</span>${Object.entries(SOURCE).map(([v, l]) => kit.checkbox({ label: l, name: 'sources', value: v, checked: v !== 'assessment' })).join('')}</div>
-      <p class="fine">Provider and model: <code>${esc(s.provider)}/${esc(s.model)}</code> (fixed by server configuration)</p>
-      ${kit.select({ label: 'Processing region', name: 'region', id: 'region', options: s.regions.map(r => [r, r]) })}
+      ${this.bindingFields()}
       ${kit.field({ label: 'Provider retention policy you accept', name: 'retention', maxlength: 200, placeholder: 'e.g. Provider standard retention per our agreement', extra: 'id="retention"' })}
       ${kit.button({ label: 'Approve sources', variant: 'primary', type: 'submit', icon: 'shield' })}</fieldset></form>`
       : '<p class="fine">Only organization owners can create or revoke approvals.</p>';
     return `<section class="screen-card" aria-labelledby="approvals-title"><div class="screen-head"><div><h2 id="approvals-title">Source approvals</h2><p>An approval names the project, purposes, source types, provider, model, region and retention policy. Runs re-check it every time.</p></div></div>${table}${form}</section>`;
+  }
+  /** Provider for a new approval: the server-configured provider, or one of the organization's own keys and an exact model. */
+  bindingFields() {
+    const s = this.client.status, cred = this.credentials.find(c => c.id === this.binding);
+    // Short option labels: the select must fit a 360px card; the model and key hint are shown below the choice.
+    const options = [...(s.provider ? [['env', `Server (${s.provider})`]] : []), ...this.credentials.map(c => [c.id, `${c.label} (${c.provider})`])];
+    if (!options.length) return `<p class="fine">No provider is available. <a href="/workspace/assistant/providers">Add an organization key</a> first.</p>`;
+    const choose = pick({ label: 'Provider', id: 'binding', name: 'binding', options, value: this.binding });
+    if (!cred) return `${choose}<p class="fine">Provider and model: <code>${esc(s.provider)}/${esc(s.model)}</code> (fixed by server configuration)</p>${kit.select({ label: 'Processing region', name: 'region', id: 'region', options: s.regions.map(r => [r, r]) })}`;
+    return `${choose}${kit.field({ label: 'Exact model id (no fallback)', name: 'model', value: cred.settings?.defaultModel || cred.settings?.deployment || '', maxlength: 200, hint: 'The approval binds this one model. A different model needs a new approval.', extra: 'id="model" spellcheck="false"' })}
+      ${kit.select({ label: 'Declared processing region', name: 'region', id: 'region', options: (s.byokRegions || ['global']).map(r => [r, r]), hint: 'Recorded on the approval. Check the provider’s own terms for where it processes data.' })}`;
   }
   runCard() {
     const c = this.client, disabled = this.busy || Boolean(c.pending) || c.projectRole === 'VIEWER';

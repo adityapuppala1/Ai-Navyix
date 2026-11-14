@@ -82,8 +82,18 @@ async function bootstrap(): Promise<void> {
       if (ai) {
         const aiRepository = new runtime.PrismaAiRepository(database);
         await aiRepository.assertRuntime();
+        // Organization provider keys (BYOK) and per-call usage: on when NAVYIX_AI_KEY_ENCRYPTION_KEY is set.
+        // Usage rows are written for every provider call, including the environment-configured provider.
+        const byokRepository = new runtime.PrismaByokRepository(database);
+        await byokRepository.assertRuntime();
+        // Usage and prices always work; credential operations need NAVYIX_AI_KEY_ENCRYPTION_KEY (otherwise KEYS_DISABLED).
+        const byok = new runtime.ByokService(byokRepository, { config: ai.byok ?? null });
         app.use('/v1', runtime.createAiHandler({
-          service: new runtime.AiAssistService(aiRepository, { config: ai, provider: runtime.createProvider(ai) }),
+          service: new runtime.AiAssistService(aiRepository, { config: ai, provider: runtime.createProvider(ai),
+            byok: byok.keysEnabled ? byok : null, usage: byok.usageRecorder,
+            // A usage row that could not be written after a real provider call is logged with the run id (no key material).
+            onError: event => console.error(JSON.stringify(event)) }),
+          byok,
           authenticate: runtime.createAuthenticator(config, jose),
           onError: event => console.error(JSON.stringify(event))
         }));

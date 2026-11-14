@@ -4,7 +4,7 @@ import { kit } from './ui-kit.mjs';
 import { NavyixScreen } from './screen.mjs';
 const esc = kit.esc;
 const pick = ({ label, id, name, options, value, disabled = false }) => `<div class="field k-field"><label for="${id}">${label}</label><select class="k-input" id="${id}" name="${name}" ${disabled ? 'disabled' : ''}>${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
-const USAGE_LABELS = { projects: 'Projects', activeMembers: 'Active members', inactiveMembers: 'Suspended or removed members', pendingInvitations: 'Pending invitations', invitationRecords: 'Invitation records', savedAssessments: 'Saved assessments', githubObservations: 'Saved GitHub observations', ciDeliveries: 'Signed CI deliveries', auditEvents: 'Audit events' };
+const USAGE_LABELS = { projects: 'Projects', activeMembers: 'Active members', inactiveMembers: 'Suspended or removed members', pendingInvitations: 'Pending invitations', invitationRecords: 'Invitation records', savedAssessments: 'Saved assessments', githubObservations: 'Saved GitHub observations', ciDeliveries: 'Signed CI deliveries', aiProviderKeys: 'AI provider keys', aiUsageRecords: 'AI usage records', auditEvents: 'Audit events' };
 const STATUS_TONE = { active: 'good', suspended: 'warn', removed: 'bad' };
 const ACTION_COPY = {
   suspend: { title: 'Suspend member?', label: 'Suspend member', text: 'They lose access to this organization on their next request. You can reactivate them later.' },

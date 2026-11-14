@@ -24,7 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'test-results'
 NEXT_PAGES = [('/', 'homepage'), ('/workspace', 'workspace (local workbench, served by Next)'),
               ('/workspace/team', 'team page (feature off)'), ('/workspace/members', 'members page (feature off)'),
-              ('/workspace/assistant', 'assistant page (feature off)')]
+              ('/workspace/assistant', 'assistant page (feature off)'),
+              ('/workspace/assistant/providers', 'AI providers page (feature off)'),
+              ('/workspace/assistant/usage', 'AI usage page (feature off)')]
 
 
 def free_port() -> int:

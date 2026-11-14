@@ -12,7 +12,7 @@ const citationsOk = (list, explanation) => Array.isArray(list) && list.length > 
 /** Validates a stored run before display; drafts that fail are never rendered as suggestions. */
 export function checkRun(run) {
   if (!ID.test(run?.id || '') || !PURPOSES.includes(run.purpose) || !RUN_STATUSES.includes(run.status) || !Array.isArray(run.issues) ||
-      !Array.isArray(run.sourceRefs) || !Array.isArray(run.decisions) || !str(run.provider, 40) || !str(run.model, 80)) invalid();
+      !Array.isArray(run.sourceRefs) || !Array.isArray(run.decisions) || !str(run.provider, 40) || !str(run.model, 200)) invalid();
   const o = run.output;
   if (o !== null) {
     if (run.status !== 'completed' || o.format !== 'navyix-ai-draft/1' || o.draft !== true || o.executedEvidence !== false || o.appliesChanges !== false) invalid();
@@ -47,7 +47,9 @@ export class AiClient {
     catch (e) { this.current(epoch, generation); if (e.status === 404) { this.unavailable = 'AI assistance is not enabled on this server, or you are not a member of this organization.'; return null; } throw e; }
     const list = await this.api.request(`api/orgs/${this.orgId}/projects?limit=50`);
     this.current(epoch, generation);
-    if (status?.orgId !== this.orgId || status.enabled !== true || typeof status.fake !== 'boolean' || !str(status.provider, 40) || !str(status.model, 80) ||
+    // A BYOK-only server (NAVYIX_AI_PROVIDER=byok) has no environment provider or model.
+    const envOk = status?.provider === null ? status.byok === true && status.model === null : str(status?.provider, 40) && str(status?.model, 80);
+    if (status?.orgId !== this.orgId || status.enabled !== true || typeof status.fake !== 'boolean' || !envOk ||
         !count(status.usage?.requests) || !count(status.usage?.tokens) || !count(status.limits?.dailyRequests) || !count(status.limits?.dailyTokens) ||
         !Array.isArray(status.regions) || !Array.isArray(list?.projects)) invalid();
     this.status = status;
@@ -146,6 +148,58 @@ export class AiClient {
       body: { type: 'requirement.add', input: { title, acceptance, owner: this.project.owner }, expectedRevision: this.project.revision } });
     this.current(epoch, generation);
     if (r?.projectId !== this.projectId || !count(r.revision)) invalid();
+    return r;
+  }
+}
+
+const CREDENTIAL_STATES = ['active', 'disabled'];
+/**
+ * Cookie-session adapter for organization provider keys, prices and AI usage (owner/admin; the server decides).
+ * A key is sent once on create or rotate and is never read back: the server returns only a masked hint.
+ */
+export class AiAdminClient {
+  constructor(workspace) { this.api = workspace; this.orgId = null; this.generation = null; }
+  bind(orgId) {
+    if (!this.api.authenticated) fail('STALE_CONTEXT', 'Sign in and reload before continuing.');
+    if (!ID.test(orgId || '')) fail('INVALID_INPUT', 'Choose an organization.');
+    this.orgId = orgId.toLowerCase(); this.generation = this.api.generation;
+  }
+  path(tail) {
+    if (!this.orgId || this.generation !== this.api.generation || !this.api.authenticated) fail('STALE_CONTEXT', 'Organization context changed. Reload before continuing.');
+    return `api/orgs/${this.orgId}/ai/${tail}`;
+  }
+  async catalogue() {
+    const r = await this.api.request(this.path('catalogue'));
+    if (!Array.isArray(r?.providers) || r.providers.some(p => !str(p?.id, 40) || !str(p.name, 80) || !Array.isArray(p.fields))) invalid();
+    return r;
+  }
+  async credentials() {
+    const r = await this.api.request(this.path('credentials'));
+    if (!Array.isArray(r?.credentials) || r.credentials.some(c => !ID.test(c?.id || '') || !CREDENTIAL_STATES.includes(c.state) ||
+      (c.keyHint !== null && !str(c.keyHint, 8)) || 'apiKey' in c || 'ciphertext' in c)) invalid();
+    return r;
+  }
+  post(tail, body) { return this.api.request(this.path(tail), { method: 'POST', body, key: this.api.uuid() }); }
+  createCredential(value) { return this.post('credentials', value); }
+  rotateCredential(id, apiKey) { if (!ID.test(id || '')) fail('INVALID_INPUT', 'Choose a credential.'); return this.post(`credentials/${id}/rotate`, { apiKey }); }
+  changeCredential(id, action) {
+    if (!ID.test(id || '') || !['disable', 'enable', 'delete'].includes(action)) fail('INVALID_INPUT', 'Choose a credential.');
+    return this.post(`credentials/${id}/${action}`, {});
+  }
+  setModel(id, model) { if (!ID.test(id || '')) fail('INVALID_INPUT', 'Choose a credential.'); return this.post(`credentials/${id}/model`, { model }); }
+  async testCredential(id) {
+    if (!ID.test(id || '')) fail('INVALID_INPUT', 'Choose a credential.');
+    const r = await this.post(`credentials/${id}/test`, {});
+    if (typeof r?.ok !== 'boolean' || !Array.isArray(r.models)) invalid();
+    return r;
+  }
+  async prices() { const r = await this.api.request(this.path('prices')); if (!Array.isArray(r?.prices)) invalid(); return r; }
+  setPrice(value) { return this.post('prices', value); }
+  async usage(filters = {}) {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(filters)) if (v) q.set(k, String(v));
+    const r = await this.api.request(this.path(`usage${q.size ? `?${q}` : ''}`));
+    if (!Array.isArray(r?.rows) || typeof r.summary?.calls !== 'number' || !Array.isArray(r.series) || !Array.isArray(r.byProvider)) invalid();
     return r;
   }
 }

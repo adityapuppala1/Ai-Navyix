@@ -29,6 +29,8 @@ test('every purge statement is scoped to one organization and ordered child-firs
   assert.ok(order.indexOf('Project') > order.indexOf('WorkflowState'));
   for (const table of ['navyix_ci.delivery', 'navyix_ci.request', 'navyix_ci.registration']) assert.ok(order.indexOf(table) >= 0 && order.indexOf(table) < order.indexOf('Project'), table);
   assert.ok(order.indexOf('navyix_ci.delivery') < order.indexOf('navyix_ci.registration'), 'deliveries reference registrations');
+  for (const table of ['navyix_byok.usage', 'navyix_byok.request', 'navyix_byok.price', 'navyix_byok.credential']) assert.ok(order.indexOf(table) >= 0 && order.indexOf(table) < order.indexOf('Project'), table);
+  assert.ok(order.indexOf('navyix_ai.approval') < order.indexOf('navyix_byok.credential'), 'approvals reference BYOK credentials');
   assert.equal(order.at(-1), 'Organization');
   assert.ok(order.indexOf('navyix_lifecycle.erasure_request') >= 0 && order.indexOf('navyix_lifecycle.erasure_request') < order.indexOf('Membership'));
 });
@@ -75,4 +77,6 @@ test('member erasure refuses an RLS-subject login before reading any request, an
   assert.match(source, /INSERT INTO public."AuditEvent"/);
   assert.match(source, /FROM navyix_ci.registration/, 'CI registrations are accounted for in the erasure receipt');
   assert.doesNotMatch(source, /UPDATE navyix_ci./, 'CI provenance is never rewritten');
+  assert.match(source, /FROM navyix_byok.credential/); assert.match(source, /FROM navyix_byok.usage/);
+  assert.doesNotMatch(source, /UPDATE navyix_byok./, 'AI usage rows and keys are never rewritten by erasure');
 });

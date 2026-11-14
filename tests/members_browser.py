@@ -37,7 +37,7 @@ def main():
           transferable:owner&&!m.self&&m.role!=='OWNER'&&m.status==='active',restorable:owner&&m.status==='removed'&&!m.erasure,erasable:owner&&m.status==='removed'&&!m.erasure};});
         const usage=()=>({orgId:org,organizationName:'Navyix Engineering',actorRole:'OWNER',measuredAt:new Date().toISOString(),deletionRequest:deletion,
           usage:[['projects',3,100],['activeMembers',members.filter(m=>m.status==='active').length,null],['inactiveMembers',members.filter(m=>m.status!=='active').length,null],
-            ['pendingInvitations',1,50],['invitationRecords',4,200],['savedAssessments',2,null],['githubObservations',0,null],['ciDeliveries',0,null],['auditEvents',12,null]].map(([key,used,limit])=>({key,used,limit}))});
+            ['pendingInvitations',1,50],['invitationRecords',4,200],['savedAssessments',2,null],['githubObservations',0,null],['ciDeliveries',0,null],['aiProviderKeys',1,50],['aiUsageRecords',3,null],['auditEvents',12,null]].map(([key,used,limit])=>({key,used,limit}))});
         window.fetch=async(path,init={})=>{
           const key=init.headers?.['idempotency-key'];calls.push({path,method:init.method||'GET',body:init.body,key});
           if(path.endsWith('/session'))return Response.json({authenticated:true,csrfToken:'synthetic-csrf',expiresAt:new Date(Date.now()+3600000).toISOString()});
@@ -73,7 +73,7 @@ def main():
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('org'))
         page.get_by_text('viewer@example.test', exact=True).wait_for()
         check('own owner row is protected and offers no controls', page.get_by_text('Your membership · protected', exact=True).is_visible() and page.locator('[data-user="' + page.evaluate('id(2)') + '"]').count() == 0)
-        check('usage shows enforced limits and states when no limit is enforced', page.locator('.usage-item', has_text='Projects').locator('strong').inner_text() == '3' and page.get_by_text('No enforced limit').count() >= 1 and page.locator('meter').count() == 3)
+        check('usage shows enforced limits and states when no limit is enforced', page.locator('.usage-item', has_text='Projects').locator('strong').inner_text() == '3' and page.get_by_text('No enforced limit').count() >= 1 and page.locator('meter').count() == 4)
         check('usage is labelled as not a bill', page.get_by_text('Not a bill.', exact=False).is_visible())
         page.get_by_role('button', name='Suspend', exact=True).click()
         page.get_by_role('dialog').wait_for()

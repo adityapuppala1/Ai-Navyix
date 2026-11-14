@@ -1,0 +1,47 @@
+/* AI usage analytics. Frame and tokens: screen.css, ui-kit.css. */
+.screen-card fieldset{border:0;margin:0;padding:0;min-width:0}
+.screen-card fieldset:disabled{opacity:.7}
+.screen-card h2{font:600 15px var(--k-display);margin:0 0 10px}
+.screen-card legend{font:600 15px var(--k-display);margin-bottom:8px}
+.filters fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;align-items:end}
+.filters .screen-row{grid-column:1/-1;flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:0}
+.stat{border:1px solid var(--k-line);border-radius:var(--k-radius);padding:10px 12px;background:var(--k-bg-soft)}
+.stat dt{color:var(--k-muted);font-size:12px}
+.stat dd{margin:4px 0 0}
+.stat strong{font:600 22px var(--k-display);overflow-wrap:anywhere}
+.stat small,.k-table small,.who small{display:block;color:var(--k-muted);font-size:12px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.chart{margin:0}
+.chart figcaption{font-size:13px;color:var(--k-muted);margin-bottom:4px}
+.chart svg{width:100%;height:160px;display:block}
+.chart .bars rect{fill:var(--k-accent)}
+.chart .axis{stroke:var(--k-line)}
+.chart .tick{fill:var(--k-muted);font-size:12px}
+.chart .tick.end{text-anchor:end}
+.bd{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.bd li{display:grid;gap:4px}
+.bd-name{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
+.bd-bar meter{width:100%;display:block}
+.bd-num{font-size:12px;color:var(--k-muted)}
+.who{display:flex;gap:8px;align-items:center}
+.logo{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--k-bg);border:1px solid var(--k-line);color:var(--k-text);flex:none}
+.logo svg{fill:currentColor}
+.logo.mono{font:700 12px var(--k-display)}
+.link{background:none;border:0;padding:0;color:var(--k-accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline}
+.link:focus-visible{outline:2px solid var(--k-accent);outline-offset:2px}
+.price-form{margin-top:14px;padding-top:12px;border-top:1px solid var(--k-line)}
+.price-form fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;align-items:end}
+.price-form legend{grid-column:1/-1}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+code{overflow-wrap:anywhere}
+.detail{display:grid;grid-template-columns:1fr;gap:8px;margin:0 0 12px}
+.detail div{display:grid;grid-template-columns:minmax(120px,40%) 1fr;gap:8px;border-bottom:1px solid var(--k-line);padding-bottom:6px}
+.detail dt{color:var(--k-muted);font-size:13px}
+.detail dd{margin:0;overflow-wrap:anywhere}
+.fine{font-size:12px;color:var(--k-muted)}
+/* Details: long model ids truncate with the full id in the title; links ease on the kit curve. */
+.who code{display:inline-block;max-width:24ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.bd-name code{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.link{transition:color .16s var(--k-ease)}
+.link:hover{color:var(--k-text)}

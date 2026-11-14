@@ -11,10 +11,15 @@ export const PURGE = Object.freeze([
   ['navyix_ci.delivery', 'DELETE FROM navyix_ci.delivery WHERE org_id=$1::uuid'],
   ['navyix_ci.request', 'DELETE FROM navyix_ci.request WHERE org_id=$1::uuid'],
   ['navyix_ci.registration', 'DELETE FROM navyix_ci.registration WHERE org_id=$1::uuid'],
+  ['navyix_byok.usage', 'DELETE FROM navyix_byok.usage WHERE org_id=$1::uuid'],
+  ['navyix_byok.request', 'DELETE FROM navyix_byok.request WHERE org_id=$1::uuid'],
+  ['navyix_byok.price', 'DELETE FROM navyix_byok.price WHERE org_id=$1::uuid'],
   ['navyix_ai.decision', 'DELETE FROM navyix_ai.decision WHERE org_id=$1::uuid'],
   ['navyix_ai.run', 'DELETE FROM navyix_ai.run WHERE org_id=$1::uuid'],
   ['navyix_ai.request', 'DELETE FROM navyix_ai.request WHERE org_id=$1::uuid'],
   ['navyix_ai.approval', 'DELETE FROM navyix_ai.approval WHERE org_id=$1::uuid'],
+  // After approvals (they reference credentials). Deleting the row removes the ciphertext with it.
+  ['navyix_byok.credential', 'DELETE FROM navyix_byok.credential WHERE org_id=$1::uuid'],
   ['navyix_lifecycle.request', 'DELETE FROM navyix_lifecycle.request WHERE org_id=$1::uuid'],
   ['navyix_lifecycle.erasure_request', 'DELETE FROM navyix_lifecycle.erasure_request WHERE org_id=$1::uuid'],
   ['navyix_lifecycle.member_status', 'DELETE FROM navyix_lifecycle.member_status WHERE org_id=$1::uuid'],
@@ -48,7 +53,10 @@ const ORPHAN_USERS = `DELETE FROM public."User" u WHERE u.id = ANY($1::uuid[])
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.approval a WHERE a.created_by=u.id OR a.revoked_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.run r WHERE r.actor_id=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.decision d WHERE d.actor_id=u.id)
-  AND NOT EXISTS (SELECT 1 FROM navyix_ci.registration c WHERE c.created_by=u.id OR c.revoked_by=u.id)`;
+  AND NOT EXISTS (SELECT 1 FROM navyix_ci.registration c WHERE c.created_by=u.id OR c.revoked_by=u.id)
+  AND NOT EXISTS (SELECT 1 FROM navyix_byok.credential b WHERE b.created_by=u.id OR b.updated_by=u.id)
+  AND NOT EXISTS (SELECT 1 FROM navyix_byok.usage x WHERE x.actor_id=u.id)
+  AND NOT EXISTS (SELECT 1 FROM navyix_byok.price p WHERE p.updated_by=u.id)`;
 
 export function parseArgs(args, env) {
   const value = { request: null, execute: false, confirmSlug: null, allowEarly: false };

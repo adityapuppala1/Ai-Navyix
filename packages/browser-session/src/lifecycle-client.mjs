@@ -7,7 +7,7 @@ const ACTIONS = { suspend: 'suspended', reactivate: 'active', remove: 'removed',
 const ALLOWED_BY = { suspend: 'changeable', reactivate: 'changeable', remove: 'changeable', restore: 'restorable', 'transfer-ownership': 'transferable' };
 const EXPORT_FORMAT = 'navyix-organization-export/2';
 const erasureOf = value => value === null || (value && ID.test(value.id || '') && ['requested', 'completed'].includes(value.state) && date(value.requestedAt));
-const USAGE_KEYS = ['projects', 'activeMembers', 'inactiveMembers', 'pendingInvitations', 'invitationRecords', 'savedAssessments', 'githubObservations', 'ciDeliveries', 'auditEvents'];
+const USAGE_KEYS = ['projects', 'activeMembers', 'inactiveMembers', 'pendingInvitations', 'invitationRecords', 'savedAssessments', 'githubObservations', 'ciDeliveries', 'aiProviderKeys', 'aiUsageRecords', 'auditEvents'];
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const invalid = () => fail('INVALID_LIFECYCLE_RESPONSE', 'The lifecycle response could not be confirmed.');
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));

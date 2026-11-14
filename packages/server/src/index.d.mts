@@ -63,16 +63,21 @@ export function createLifecycleHandler(options: {
   authenticate: (authorization: string | undefined) => Promise<Principal>;
   onError?: (event: { requestId: string; code: string }) => void;
 }): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;
-export interface AiConfig { provider: string; model: string; fake: boolean; regions: string[]; dailyRequests: number; dailyTokens: number; maxOutputTokens: number; timeoutMs: number }
+export interface ByokConfig { readonly localEndpoints: readonly string[] }
+export interface AiConfig { provider: string; model: string | null; fake: boolean; regions: string[]; byok: ByokConfig | null; dailyRequests: number; dailyTokens: number; maxOutputTokens: number; timeoutMs: number }
 export function aiConfig(env: Record<string, string | undefined>): AiConfig | null;
 export interface AiProvider { provider: string; model: string; fake: boolean }
-export function createProvider(config: AiConfig, options?: { fetcher?: typeof fetch }): AiProvider;
+export function createProvider(config: AiConfig, options?: { fetcher?: typeof fetch }): AiProvider | null;
 export class FakeProvider implements AiProvider { provider: string; model: string; fake: boolean; constructor(options?: { mode?: string }); }
 export class AnthropicProvider implements AiProvider { provider: string; model: string; fake: boolean; constructor(options: { apiKey: string; model: string; fetcher?: typeof fetch }); }
 export class PrismaAiRepository { constructor(prisma: unknown); assertRuntime(): Promise<void>; }
-export class AiAssistService { constructor(repository: PrismaAiRepository, options: { config: AiConfig; provider: AiProvider }); }
+export class PrismaByokRepository { constructor(prisma: unknown); assertRuntime(): Promise<void>; }
+export class UsageRecorder { constructor(repository: PrismaByokRepository, options?: { clock?: () => number }); }
+export class ByokService { constructor(repository: PrismaByokRepository, options: { config: ByokConfig | null; fetcher?: typeof fetch }); readonly keysEnabled: boolean; readonly usageRecorder: UsageRecorder; }
+export class AiAssistService { constructor(repository: PrismaAiRepository, options: { config: AiConfig; provider: AiProvider | null; byok?: ByokService | null; usage?: UsageRecorder | null; onError?: (event: { code: string; runId: string; orgId: string; cause: string }) => void }); }
 export function createAiHandler(options: {
   service: AiAssistService;
+  byok?: ByokService | null;
   authenticate: (authorization: string | undefined) => Promise<Principal>;
   onError?: (event: { requestId: string; code: string }) => void;
 }): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;

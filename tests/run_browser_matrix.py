@@ -28,6 +28,8 @@ SUITES = {
     'organization_directory_browser': ('organization_directory_browser.py', ['--offline'], True),
     'members_browser': ('members_browser.py', [], True),
     'assistant_browser': ('assistant_browser.py', [], True),
+    'ai_providers_browser': ('ai_providers_browser.py', ['--offline'], True),
+    'ai_usage_browser': ('ai_usage_browser.py', ['--offline'], True),
 }
 
 

@@ -28,7 +28,9 @@ test('credentials are random per run, distinct and all redactable', () => {
   assert.notEqual(a.sessionKey, a.invitationKey);
   const secrets = secretsOf(a);
   assert.equal(new Set(secrets).size, secrets.length);
-  assert.equal(secrets.length, 7 + Object.keys(a.users).length);
+  assert.equal(secrets.length, 9 + Object.keys(a.users).length);
+  // BYOK: the per-run AI key-encryption master key is random, 32 bytes and redacted like every other secret.
+  assert.equal(Buffer.from(a.aiKeyEncryptionKey, 'base64url').length, 32); assert.ok(secrets.includes(a.aiKeyEncryptionKey));
   // G5 part 2: the per-run CI master signing key is random, at least 32 bytes and redacted like every other secret.
   assert.match(a.ciSigningKey, /^[A-Za-z0-9_-]{43}$/); assert.notEqual(a.ciSigningKey, b.ciSigningKey); assert.ok(secrets.includes(a.ciSigningKey));
   assert.deepEqual(Object.values(a.users).filter(u => !u.invite).map(u => `${u.org}:${u.role}`).sort(), ['A:CONTRIBUTOR', 'A:OWNER', 'A:REVIEWER', 'A:VIEWER', 'B:OWNER']);

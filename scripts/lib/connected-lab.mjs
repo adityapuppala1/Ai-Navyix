@@ -60,6 +60,7 @@ export function options(args) {
 
 const REQUIRED = [
   'apps/api/dist/main.js', 'apps/web/.next/BUILD_ID', 'apps/web/public/workbench/connected.mjs', 'apps/web/public/workbench/members.mjs', 'apps/web/public/workbench/assistant.mjs',
+  'apps/web/public/workbench/ai-providers.mjs', 'apps/web/public/workbench/ai-usage.mjs', 'apps/web/public/workbench/provider-logos.mjs',
   'apps/api/prisma/schema.prisma', 'apps/api/prisma/roles.sql', 'apps/api/prisma/browser-roles.sql',
   'apps/api/scripts/bootstrap-organization.mjs', 'tests/connected_lab_browser.py', 'tests/browser_path.py'
 ];
@@ -91,10 +92,12 @@ export function credentials(runId = randomUUID()) {
     password: `Lab-${hex(18)}` }]));
   return { runId, database: 'navyix_connected_lab', dbName: `navyix-connected-db-${runId}`, idpName: `navyix-connected-idp-${runId}`,
     adminPassword: hex(32), runtimePassword: hex(32), browserPassword: hex(32), sessionKey: hex(32), invitationKey: hex(32),
-    clientSecret: hex(32), ciSigningKey: randomBytes(32).toString('base64url'), users };
+    clientSecret: hex(32), ciSigningKey: randomBytes(32).toString('base64url'), aiKeyEncryptionKey: randomBytes(32).toString('base64url'),
+    // Bearer token the journey's MOCK provider requires; redacted from every report like the other secrets.
+    aiMockToken: `lab-${hex(24)}`, users };
 }
 export function secretsOf(c) {
-  return [c.adminPassword, c.runtimePassword, c.browserPassword, c.sessionKey, c.invitationKey, c.clientSecret, c.ciSigningKey,
+  return [c.adminPassword, c.runtimePassword, c.browserPassword, c.sessionKey, c.invitationKey, c.clientSecret, c.ciSigningKey, c.aiKeyEncryptionKey, c.aiMockToken,
     ...Object.values(c.users).map(u => u.password)];
 }
 
@@ -177,11 +180,14 @@ const FLAGS = { NAVYIX_API_ENABLED: 'true', NAVYIX_TEAM_ENABLED: 'true', NAVYIX_
   NAVYIX_AI_ENABLED: 'true', NAVYIX_AI_PROVIDER: 'fake-lab',
   // G5 part 2: signed CI evidence from the labelled local fake source only (refused in production).
   NAVYIX_CI_EVIDENCE_ENABLED: 'true', NAVYIX_CI_SOURCE: 'fake-lab' };
-export function apiEnvironment(base, c, { urls, idp, apiPort, caFile }) {
+export function apiEnvironment(base, c, { urls, idp, apiPort, caFile, aiMockPort }) {
   return { ...base, ...FLAGS, NODE_ENV: 'test', DATABASE_URL: urls.runtime, MIGRATION_DATABASE_URL: '',
     OIDC_ISSUER: idp.issuer, OIDC_JWKS_URL: idp.jwks, OIDC_TOKEN_PROFILE: 'jwt-access', OIDC_AUDIENCE: AUDIENCE,
     OIDC_CLIENT_ID: CLIENT_ID, OIDC_REQUIRED_SCOPE: SCOPE, NAVYIX_INVITATION_USERINFO_URL: idp.userinfo,
-    NAVYIX_INVITATION_KEY: c.invitationKey, NAVYIX_CI_SIGNING_KEY: c.ciSigningKey, API_PORT: String(apiPort), API_HOST: '127.0.0.1', NODE_EXTRA_CA_CERTS: caFile };
+    NAVYIX_INVITATION_KEY: c.invitationKey, NAVYIX_CI_SIGNING_KEY: c.ciSigningKey,
+    // BYOK: per-run master key; the only allowed local runtime is the journey's MOCK provider on loopback.
+    NAVYIX_AI_KEY_ENCRYPTION_KEY: c.aiKeyEncryptionKey, ...(aiMockPort ? { NAVYIX_AI_LOCAL_ENDPOINTS: `http://127.0.0.1:${aiMockPort}` } : {}),
+    API_PORT: String(apiPort), API_HOST: '127.0.0.1', NODE_EXTRA_CA_CERTS: caFile };
 }
 export function webEnvironment(base, c, { urls, idp, apiPort, webPort, caFile }) {
   return { ...base, ...FLAGS, NAVYIX_BROWSER_ENABLED: 'true', NODE_ENV: 'test', NAVYIX_ALLOW_HTTP_LOOPBACK: 'true',
@@ -341,7 +347,7 @@ export async function execute(root, settings, dependencies = {}) {
     const pin = spkiPin(certificate);
     report.tls = { leafSpkiSha256: pin, caKeyDeleted: !existsSync(join(tlsDir, 'ca.key')) };
 
-    const [idpPort, apiPort, webPort] = [await pickPort(), await pickPort(), await pickPort()];
+    const [idpPort, apiPort, webPort, aiMockPort] = [await pickPort(), await pickPort(), await pickPort(), await pickPort()];
     if (new Set([idpPort, apiPort, webPort]).size !== 3) fail('Could not allocate distinct loopback ports.');
     const webOrigin = `http://127.0.0.1:${webPort}`, idp = endpoints(idpPort);
     report.origins = { web: webOrigin, api: `http://127.0.0.1:${apiPort}`, issuer: idp.issuer };
@@ -421,7 +427,7 @@ export async function execute(root, settings, dependencies = {}) {
     report.organizations = { A: orgA, B: orgB, users: Object.values(c.users).map(u => ({ key: u.key, org: u.org, role: u.role, subject: u.subject })) };
 
     // Real API and real Next production build; feature flags exist only in these child environments.
-    const api = service(process.execPath, ['dist/main.js'], { cwd: resolve(root, 'apps/api'), env: apiEnvironment(safeEnv, c, { urls, idp, apiPort, caFile }) });
+    const api = service(process.execPath, ['dist/main.js'], { cwd: resolve(root, 'apps/api'), env: apiEnvironment(safeEnv, c, { urls, idp, apiPort, caFile, aiMockPort }) });
     services.push(['api', api]);
     const nextBin = resolve(createRequire(resolve(root, 'apps/web/package.json')).resolve('next/package.json'), '..', 'dist/bin/next');
     const web = service(process.execPath, [nextBin, 'start', '-p', String(webPort), '-H', '127.0.0.1'], { cwd: resolve(root, 'apps/web'), env: webEnvironment(safeEnv, c, { urls, idp, apiPort, webPort, caFile }) });
@@ -440,7 +446,7 @@ export async function execute(root, settings, dependencies = {}) {
     await waitFor('Next production server', `${webOrigin}/workspace`, web);
 
     const config = { runId: c.runId, origin: webOrigin, apiOrigin: `http://127.0.0.1:${apiPort}`, issuer: idp.issuer, spkiPin: pin,
-      artifacts, dbContainer: db, database: c.database, orgA, orgB,
+      artifacts, dbContainer: db, database: c.database, orgA, orgB, aiMockPort, aiMockToken: c.aiMockToken,
       // Only for the documented operator erasure script (RLS-exempt admin); redacted from every report.
       operatorDatabaseUrl: urls.admin,
       users: Object.fromEntries(Object.values(c.users).map(u => [u.key, { username: u.username, password: u.password, email: u.email, role: u.role, org: u.org, subject: u.subject }])) };

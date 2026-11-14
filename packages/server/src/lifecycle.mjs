@@ -8,7 +8,7 @@ const MEMBER_ACTIONS = Object.freeze({ suspend: 'member.suspend', reactivate: 'm
 /** Self-service export ceiling for the assembled document (the browser boundary reads at most 16 MB). */
 export const EXPORT_MAX_BYTES = 15_000_000;
 /** Large sections are read page by page inside ONE transaction; page sizes keep each database result small. */
-export const EXPORT_SECTIONS = Object.freeze([['members', 500], ['projects', 4], ['savedAssessments', 20], ['githubObservations', 100], ['ciDeliveries', 100]]);
+export const EXPORT_SECTIONS = Object.freeze([['members', 500], ['projects', 4], ['savedAssessments', 20], ['githubObservations', 100], ['ciDeliveries', 100], ['aiUsage', 500]]);
 const EXPORT_FORMAT = 'navyix-organization-export/2';
 /** Shorter than the browser boundary's 60 s export deadline: a slow export fails (and rolls back its audit row) as a whole. */
 export const EXPORT_TIMEOUT_MS = 50_000;
@@ -166,8 +166,8 @@ export class PrismaLifecycleRepository {
         }
         sections[section] = items;
       }
-      const { format, exportedAt, organization, invitations, deletionRequests, erasureRequests, ciRegistrations = [], auditEvents, limits } = head;
-      return { format, exportedAt, requestId, organization, ...sections, invitations, deletionRequests, erasureRequests, ciRegistrations, auditEvents,
+      const { format, exportedAt, organization, invitations, deletionRequests, erasureRequests, ciRegistrations = [], aiCredentials = [], aiPrices = [], auditEvents, limits } = head;
+      return { format, exportedAt, requestId, organization, ...sections, invitations, deletionRequests, erasureRequests, ciRegistrations, aiCredentials, aiPrices, auditEvents,
         limits: { ...limits, documentBytes: EXPORT_MAX_BYTES } };
     }, EXPORT_TIMEOUT_MS);
   }

@@ -18,6 +18,7 @@ export { createLifecycleHandler } from './lifecycle-http.mjs';
 export { AiAssistService, PrismaAiRepository } from './ai-assist.mjs';
 export { aiConfig, createProvider, FakeProvider, AnthropicProvider } from './ai-providers.mjs';
 export { createAiHandler } from './ai-http.mjs';
+export { ByokService, PrismaByokRepository, UsageRecorder } from './ai-byok-service.mjs';
 export { CiEvidenceService, PrismaCiRepository, ciConfig, deriveSigningSecret, signDelivery, IngestLimiter, CI_HEADERS, CI_LIMITS } from './ci-evidence.mjs';
 export { createCiEvidenceHandler } from './ci-evidence-http.mjs';
 export { FakeCiSource } from './ci-fake-source.mjs';

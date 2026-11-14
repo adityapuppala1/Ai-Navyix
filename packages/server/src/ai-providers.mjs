@@ -4,6 +4,7 @@
  * Both adapters refuse to run without an approval naming provider, model, region and retention.
  * The fake adapter is deterministic, labelled fake everywhere, and refused in production.
  */
+import { byokConfig } from './ai-byok.mjs';
 export const FAKE_PROVIDER = 'fake';
 export const FAKE_MODEL = 'navyix-fake-deterministic-1';
 export const DEFAULT_MODEL = 'claude-opus-5-5';
@@ -32,17 +33,24 @@ export function aiConfig(env) {
     // The browser boundary waits 15 s for the API; the provider call must finish first.
     timeoutMs: integer(env, 'NAVYIX_AI_TIMEOUT_MS', 12000, 1000, 13000)
   };
+  // Bring your own key: on when NAVYIX_AI_KEY_ENCRYPTION_KEY is set (validated, fails closed when weak).
+  // NAVYIX_AI_PROVIDER=byok runs with organization keys only (no environment provider key).
+  const byok = env.NAVYIX_AI_KEY_ENCRYPTION_KEY ? byokConfig(env) : null;
   const provider = env.NAVYIX_AI_PROVIDER || 'anthropic';
+  if (provider === 'byok') {
+    if (!byok) fail('NAVYIX_AI_PROVIDER=byok requires NAVYIX_AI_KEY_ENCRYPTION_KEY.');
+    return Object.freeze({ provider: 'byok', model: null, fake: false, regions: [], byok, ...limits });
+  }
   if (provider === 'fake-lab') {
     if (env.NODE_ENV === 'production') fail('The fake AI provider is refused when NODE_ENV=production.');
-    return Object.freeze({ provider: FAKE_PROVIDER, model: FAKE_MODEL, fake: true, regions: ['local'], ...limits });
+    return Object.freeze({ provider: FAKE_PROVIDER, model: FAKE_MODEL, fake: true, regions: ['local'], byok, ...limits });
   }
-  if (provider !== 'anthropic') fail('NAVYIX_AI_PROVIDER must be anthropic or fake-lab.');
+  if (provider !== 'anthropic') fail('NAVYIX_AI_PROVIDER must be anthropic or fake-lab, or byok for organization keys only.');
   const key = env.ANTHROPIC_API_KEY;
   if (typeof key !== 'string' || key.length < 20 || /\s/.test(key)) fail('NAVYIX_AI_ENABLED=true with the anthropic provider requires ANTHROPIC_API_KEY.');
   const model = env.NAVYIX_AI_MODEL || DEFAULT_MODEL;
   if (!/^claude-[a-z0-9][a-z0-9.-]{0,60}$/.test(model)) fail('NAVYIX_AI_MODEL must be a Claude model identifier.');
-  const config = { provider: 'anthropic', model, fake: false, regions: ['us', 'global'], ...limits };
+  const config = { provider: 'anthropic', model, fake: false, regions: ['us', 'global'], byok, ...limits };
   // Never enumerable: the key cannot leak through JSON.stringify or object spreads of the config.
   Object.defineProperty(config, 'apiKey', { value: key, enumerable: false });
   return Object.freeze(config);
@@ -157,7 +165,7 @@ export class AnthropicProvider {
   }
 }
 export function createProvider(config, { fetcher } = {}) {
-  if (!config) return null;
+  if (!config || config.provider === 'byok') return null;
   if (config.provider === FAKE_PROVIDER) return new FakeProvider();
   return new AnthropicProvider({ apiKey: config.apiKey, model: config.model, fetcher });
 }

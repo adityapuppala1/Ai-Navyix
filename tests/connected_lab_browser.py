@@ -64,6 +64,12 @@ CHECKS: list[tuple[str, str]] = [
     ('ai-contributor-run', 'G5: Contributor runs a gap review with the fake adapter through the UI; the draft is labelled, cites only sent records and is audited'),
     ('ai-revoke-blocks', 'G5: Owner revokes the approval in the UI; the contributor next run is refused and no run row is added'),
     ('ai-foreign-denied', 'G5: Org B owner is denied every org A AI endpoint'),
+    ('byok-owner-saves-key-and-tests', 'BYOK: Owner saves an LM Studio key (MOCK provider on loopback, allowed by NAVYIX_AI_LOCAL_ENDPOINTS), tests the connection and picks a model; only ciphertext is stored and the key is never returned'),
+    ('byok-owner-approval-binds-credential', 'BYOK: Owner creates an approval naming the credential and exact model on the AI drafts screen'),
+    ('byok-contributor-run', 'BYOK: Contributor run decrypts the key at call time and calls the MOCK provider exactly once'),
+    ('byok-owner-sees-usage', 'BYOK: Owner sees the usage row (tokens, cost, HTTP status, latency, request id) on the AI usage screen'),
+    ('byok-viewer-denied', 'BYOK: Viewer cannot read keys, usage or prices or create a key (403)'),
+    ('byok-foreign-denied', 'BYOK: Org B owner gets 404 for org A keys, usage and connection test; its own usage is empty'),
     ('ci-register-owner', 'G5.2: Owner registers a CI source on the evidence screen; the signing key is shown once and only its fingerprint is stored; audited'),
     ('ci-ingest-fake-source', 'G5.2: The labelled FAKE LAB SOURCE sends a signed delivery to the real API; it is stored once with provenance; replay, reused ID, stale timestamp, bad signature and payload project IDs are refused'),
     ('ci-ui-associated', 'G5.2: The delivery appears on the evidence screen associated with the exact build and test revision, labelled not independent'),
@@ -233,6 +239,7 @@ class Journey:
                 self.foreign_tenant()
                 self.lifecycle_journey()
                 self.ai_journey()
+                self.byok_journey()
                 self.ci_journey()
                 self.boundary_checks()
                 self.session_lifecycle()
@@ -853,7 +860,7 @@ class Journey:
             audit_before = self.sql(f"""SELECT md5(string_agg(id::text||coalesce("actorId",'')||action||"entityId"||metadata::text||"createdAt"::text, ',' ORDER BY id))
               FROM "AuditEvent" WHERE "orgId"='{a}';""")
             dry = self.operator('--request', request_id)
-            assert dry['mode'] == 'dry-run' and dry['plan'] == {'identity': 'pseudonymise', 'otherMemberships': 0, 'invitations': 1, 'ciRegistrations': 0}, dry
+            assert dry['mode'] == 'dry-run' and dry['plan'] == {'identity': 'pseudonymise', 'otherMemberships': 0, 'invitations': 1, 'ciRegistrations': 0, 'aiCredentials': 0, 'aiUsageRows': 0}, dry
             assert self.sql(f"SELECT email FROM \"User\" WHERE id='{invitee_id}';") == email, 'dry run must change nothing'
             done = self.operator('--request', request_id, '--execute', '--confirm-user', invitee_id, '--allow-early', extra_env={'CONFIRM_MEMBER_ERASURE': a})
             assert done['mode'] == 'executed' and done['erased'] == {'invitations': 1, 'identity': 1, 'request': 1}, done
@@ -1004,6 +1011,146 @@ class Journey:
             assert self.ai_count('approval') == 1
             return {k: [v['status'], v['code']] for k, v in tries.items()}
         self.check('ai-foreign-denied', foreign)
+
+    # ---------- AI bring-your-own-key + usage (MOCK LM Studio on loopback, reached only through the allowlist) ----------
+    def start_mock_provider(self, token):
+        """MOCK provider: reproduces LM Studio's documented native REST shapes (GET /api/v1/models, POST /api/v1/chat).
+        It is not LM Studio and proves only the Navyix path. It rejects any request without the saved bearer token."""
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = self.mock_seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, status, body):
+                data = json.dumps(body).encode()
+                self.send_response(status); self.send_header('content-type', 'application/json'); self.send_header('content-length', str(len(data))); self.end_headers(); self.wfile.write(data)
+
+            def authorized(self):
+                ok = self.headers.get('authorization') == f'Bearer {token}'
+                seen.append({'path': self.path, 'auth': ok})
+                if not ok:
+                    self.reply(401, {'error': {'message': 'MOCK: missing or wrong API token'}})
+                return ok
+
+            def do_GET(self):
+                if self.authorized():
+                    self.reply(200, {'models': [{'key': 'google/gemma-4-26b-a4b', 'type': 'llm', 'display_name': 'Gemma (MOCK)', 'max_context_length': 131072}]})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get('content-length') or 0)) or b'{}')
+                if self.authorized():
+                    seen[-1]['model'] = body.get('model'); seen[-1]['hasSystemPrompt'] = bool(body.get('system_prompt'))
+                    self.reply(200, {'model_instance_id': body.get('model'), 'output': [{'type': 'message', 'content': '{"suggestions":[],"limitations":"MOCK provider output"}'}],
+                                     'stats': {'input_tokens': 812, 'total_output_tokens': 41}, 'response_id': 'resp_mock_lab'})
+        self.mock_server = ThreadingHTTPServer(('127.0.0.1', int(self.cfg['aiMockPort'])), Handler)
+        threading.Thread(target=self.mock_server.serve_forever, daemon=True).start()
+
+    def byok_journey(self):
+        owner, a = self.owner, self.cfg['orgA']
+        token = self.cfg['aiMockToken']
+        secrets.append(token)
+        self.start_mock_provider(token)
+        state = {}
+        try:
+            def setup():
+                owner.goto(self.origin + '/workspace/assistant/providers'); owner.wait_for_load_state('networkidle')
+                owner.locator('navyix-ai-providers #org').select_option(a)
+                owner.locator('navyix-ai-providers [data-provider="lmstudio"]').click()
+                owner.locator('navyix-ai-providers #baseUrl').select_option(f"http://127.0.0.1:{self.cfg['aiMockPort']}")
+                owner.locator('navyix-ai-providers input[name="apiKey"]').fill(token)
+                owner.get_by_role('button', name='Save and test connection').click()
+                expect(owner.locator('navyix-ai-providers #model')).to_be_visible(timeout=20000)
+                self.shot(owner, 'byok-test-connection')
+                owner.get_by_role('button', name='Save provider').click()
+                expect(owner.get_by_text('Provider ready', exact=True).last).to_be_visible()
+                row = json.loads(self.sql(f"""SELECT json_build_object('id',id,'provider',provider,'state',state,'hintTail',right(key_hint,4),'masked',left(key_hint,4)=repeat(chr(8226),4),'model',settings->>'defaultModel',
+                  'plain',position('{token}' in coalesce(key_ciphertext,''))>0,'hasCipher',key_ciphertext IS NOT NULL) FROM navyix_byok.credential WHERE org_id='{a}';"""))
+                assert row['provider'] == 'lmstudio' and row['state'] == 'active' and row['masked'] and row['hintTail'] == token[-4:] and row['model'] == 'google/gemma-4-26b-a4b', row
+                assert row['hasCipher'] and not row['plain'], 'key stored as ciphertext only'
+                listed = self.api(owner, 'GET', f'api/orgs/{a}/ai/credentials')
+                assert listed['status'] == 200 and token not in json.dumps(listed['data']), 'key never returned'
+                test_row = self.sql(f"SELECT http_status||'/'||outcome FROM navyix_byok.usage WHERE org_id='{a}' AND purpose='connection_test';")
+                assert test_row == '200/succeeded', test_row
+                assert self.mock_seen and all(x['auth'] for x in self.mock_seen)
+                state['credential'] = row['id']
+                return {'provider': 'lmstudio (MOCK on loopback)', 'hint': 'masked, last 4 shown', 'connectionTest': test_row, 'keyInDatabase': 'ciphertext only'}
+            self.check('byok-owner-saves-key-and-tests', setup, owner)
+
+            def approve():
+                self.open_assistant(owner)
+                owner.locator('navyix-assistant #binding').select_option(state['credential'])
+                expect(owner.locator('navyix-assistant #model')).to_have_value('google/gemma-4-26b-a4b')
+                owner.locator('navyix-assistant #retention').fill('MOCK local runtime on loopback; nothing leaves the host')
+                owner.get_by_role('button', name='Approve sources', exact=True).click()
+                expect(owner.locator('navyix-assistant tr[data-approval]', has_text='lmstudio')).to_have_count(1)
+                row = json.loads(self.sql(f"SELECT json_build_object('id',id,'provider',provider,'model',model,'cred',credential_id) FROM navyix_ai.approval WHERE org_id='{a}' AND state='active';"))
+                assert row['provider'] == 'lmstudio' and row['model'] == 'google/gemma-4-26b-a4b' and row['cred'] == state['credential'], row
+                state['approval'] = row['id']
+                return row
+            self.check('byok-owner-approval-binds-credential', approve, owner)
+
+            ctx = self.context(); page = self.sign_in(ctx, 'contributorA')
+
+            def run():
+                before = len([x for x in self.mock_seen if x['path'] == '/api/v1/chat'])
+                self.open_assistant(page)
+                page.get_by_role('button', name='Run review').click()
+                expect(page.locator('navyix-assistant #run-detail-title')).to_be_visible(timeout=20000)
+                chats = [x for x in self.mock_seen if x['path'] == '/api/v1/chat']
+                assert len(chats) == before + 1 and chats[-1]['auth'] and chats[-1]['model'] == 'google/gemma-4-26b-a4b', chats
+                trace = json.loads(self.sql(f"SELECT json_build_object('id',id,'status',status,'provider',provider) FROM navyix_ai.run WHERE org_id='{a}' AND provider='lmstudio';"))
+                assert trace['status'] == 'completed', trace
+                state['run'] = trace['id']
+                return {'oneProviderCall': True, **trace}
+            self.check('byok-contributor-run', run, page)
+            ctx.close()
+
+            def usage():
+                owner.goto(self.origin + '/workspace/assistant/usage'); owner.wait_for_load_state('networkidle')
+                owner.locator('navyix-ai-usage #org').select_option(a)
+                expect(owner.locator('navyix-ai-usage table.k-table', has_text='lmstudio').first).to_be_visible(timeout=20000)
+                self.shot(owner, 'byok-usage')
+                row = json.loads(self.sql(f"""SELECT json_build_object('in',input_tokens,'out',output_tokens,'status',http_status,'cost',estimated_cost,'currency',currency,
+                  'latency',latency_ms,'outcome',outcome,'reqId',provider_request_id,'cred',credential_id) FROM navyix_byok.usage WHERE org_id='{a}' AND run_id='{state['run']}';"""))
+                assert row['in'] == 812 and row['out'] == 41 and row['status'] == 200 and row['outcome'] == 'succeeded' and row['latency'] is not None, row
+                assert float(row['cost']) == 0 and row['currency'] == 'USD' and row['reqId'] == 'resp_mock_lab' and row['cred'] == state['credential'], row
+                api = self.api(owner, 'GET', f'api/orgs/{a}/ai/usage')
+                assert api['status'] == 200 and any(r.get('runId') == state['run'] for r in api['data']['rows'])
+                return {'tokens': [row['in'], row['out']], 'httpStatus': row['status'], 'estimatedCost': row['cost'], 'latencyMs': row['latency']}
+            self.check('byok-owner-sees-usage', usage, owner)
+
+            def viewer():
+                vctx = self.context(); vpage = self.sign_in(vctx, 'viewerA')
+                tries = {'credentials': self.api(vpage, 'GET', f'api/orgs/{a}/ai/credentials'), 'usage': self.api(vpage, 'GET', f'api/orgs/{a}/ai/usage'),
+                         'prices': self.api(vpage, 'GET', f'api/orgs/{a}/ai/prices'),
+                         'create': self.api(vpage, 'POST', f'api/orgs/{a}/ai/credentials', {'provider': 'anthropic', 'apiKey': 'viewer-attempt-key-000'})}
+                vpage.goto(self.origin + '/workspace/assistant/usage'); vpage.wait_for_load_state('networkidle')
+                vpage.locator('navyix-ai-usage #org').select_option(a)
+                expect(vpage.get_by_text('Owners and admins only', exact=True)).to_be_visible()
+                vctx.close()
+                for k, v in tries.items():
+                    assert v['status'] == 403 and v['code'] == 'ROLE_FORBIDDEN', (k, v)
+                assert self.sql(f"SELECT count(*) FROM navyix_byok.credential WHERE org_id='{a}';") == '1'
+                return {k: [v['status'], v['code']] for k, v in tries.items()}
+            self.check('byok-viewer-denied', viewer)
+
+            def foreign():
+                fctx = self.context(); fpage = self.sign_in(fctx, 'ownerB')
+                tries = {'credentials': self.api(fpage, 'GET', f'api/orgs/{a}/ai/credentials'), 'usage': self.api(fpage, 'GET', f'api/orgs/{a}/ai/usage'),
+                         'test': self.api(fpage, 'POST', f"api/orgs/{a}/ai/credentials/{state['credential']}/test", {})}
+                own = self.api(fpage, 'GET', f"api/orgs/{self.cfg['orgB']}/ai/usage")
+                fctx.close()
+                for k, v in tries.items():
+                    assert v['status'] == 404, (k, v)
+                    assert token not in json.dumps(v['data'])
+                assert own['status'] == 200 and own['data']['rows'] == [], own
+                return {**{k: [v['status'], v['code']] for k, v in tries.items()}, 'ownOrgRows': 0}
+            self.check('byok-foreign-denied', foreign)
+        finally:
+            self.mock_server.shutdown()
 
     def ci_deliver(self, org, reg, secret, body, delivery=None, ts=None, signature=None):
         """FAKE LAB SOURCE: signs exactly like a CI sender and posts straight to the lab API on loopback."""
