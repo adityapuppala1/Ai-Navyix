@@ -8,6 +8,9 @@ const USAGE = 'Usage: node scripts/process-deletion-request.mjs --request <delet
 export const COOLING_OFF_HOURS = 72;
 /** Child-first order. Every statement is scoped by organization ID; nothing outside the organization is touched. */
 export const PURGE = Object.freeze([
+  ['navyix_ci.delivery', 'DELETE FROM navyix_ci.delivery WHERE org_id=$1::uuid'],
+  ['navyix_ci.request', 'DELETE FROM navyix_ci.request WHERE org_id=$1::uuid'],
+  ['navyix_ci.registration', 'DELETE FROM navyix_ci.registration WHERE org_id=$1::uuid'],
   ['navyix_ai.decision', 'DELETE FROM navyix_ai.decision WHERE org_id=$1::uuid'],
   ['navyix_ai.run', 'DELETE FROM navyix_ai.run WHERE org_id=$1::uuid'],
   ['navyix_ai.request', 'DELETE FROM navyix_ai.request WHERE org_id=$1::uuid'],
@@ -44,7 +47,8 @@ const ORPHAN_USERS = `DELETE FROM public."User" u WHERE u.id = ANY($1::uuid[])
   AND NOT EXISTS (SELECT 1 FROM navyix_lifecycle.erasure_request e WHERE e.user_id=u.id OR e.requested_by=u.id OR e.cancelled_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.approval a WHERE a.created_by=u.id OR a.revoked_by=u.id)
   AND NOT EXISTS (SELECT 1 FROM navyix_ai.run r WHERE r.actor_id=u.id)
-  AND NOT EXISTS (SELECT 1 FROM navyix_ai.decision d WHERE d.actor_id=u.id)`;
+  AND NOT EXISTS (SELECT 1 FROM navyix_ai.decision d WHERE d.actor_id=u.id)
+  AND NOT EXISTS (SELECT 1 FROM navyix_ci.registration c WHERE c.created_by=u.id OR c.revoked_by=u.id)`;
 
 export function parseArgs(args, env) {
   const value = { request: null, execute: false, confirmSlug: null, allowEarly: false };

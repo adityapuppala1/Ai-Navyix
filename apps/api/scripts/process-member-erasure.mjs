@@ -55,9 +55,13 @@ export async function processErasure(db, options, { confirmOrg, now = new Date()
       request.userId, request.orgId);
     const [{ count: invitations }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS count FROM navyix_invitations.invitation
       WHERE org_id=$1::uuid AND (lower(email)=lower($2) OR accepted_by=$3::uuid)`, request.orgId, request.email, request.userId);
+    // CI registrations keep only the user ID (no email or free text); the app shows the erasure pseudonym through
+    // navyix_lifecycle.member_email, so they are counted for the receipt and never rewritten (provenance stays immutable).
+    const [{ count: ciRegistrations }] = await tx.$queryRawUnsafe(`SELECT count(*)::int AS count FROM navyix_ci.registration
+      WHERE org_id=$1::uuid AND (created_by=$2::uuid OR revoked_by=$2::uuid)`, request.orgId, request.userId);
     const identity = otherMemberships === 0 ? 'pseudonymise' : 'retain-shared';
     const receipt = { erasureRequestId: request.id, organizationId: request.orgId, userId: request.userId,
-      requestedAt: new Date(request.requestedAt).toISOString(), plan: { identity, otherMemberships, invitations } };
+      requestedAt: new Date(request.requestedAt).toISOString(), plan: { identity, otherMemberships, invitations, ciRegistrations } };
     if (!options.execute) return { mode: 'dry-run', ...receipt };
     if (confirmOrg !== request.orgId || options.confirmUser !== request.userId) throw new Error('Confirmation does not match this request’s organization ID and member ID.');
     const ageHours = (now.getTime() - new Date(request.requestedAt).getTime()) / 3_600_000;

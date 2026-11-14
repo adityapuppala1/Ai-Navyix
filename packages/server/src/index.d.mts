@@ -7,7 +7,16 @@ export class PrismaWorkflowRepository {
   constructor(prisma: unknown);
   assertRuntime(): Promise<void>;
 }
-export class WorkflowService { constructor(repository: PrismaWorkflowRepository, options?: { clock?: () => number }); }
+export class WorkflowService { constructor(repository: PrismaWorkflowRepository, options?: { clock?: () => number; ciEvidence?: CiEvidenceService | null }); }
+export interface CiConfig { source: string; sources: string[]; fake: boolean; label: string; key: Buffer }
+export function ciConfig(env: Record<string, string | undefined>): CiConfig | null;
+export class PrismaCiRepository { constructor(prisma: unknown); assertRuntime(): Promise<void>; }
+export class CiEvidenceService { constructor(repository: PrismaCiRepository, options: { config: CiConfig; clock?: () => number }); }
+export function createCiEvidenceHandler(options: {
+  service: CiEvidenceService;
+  authenticate: (authorization: string | undefined) => Promise<Principal>;
+  onError?: (event: { requestId: string; code: string }) => void;
+}): (req: IncomingMessage, res: ServerResponse, next?: () => void) => Promise<void>;
 export class PrismaTeamRepository { constructor(prisma: unknown); assertRuntime(): Promise<void>; }
 export class TeamService { constructor(repository: PrismaTeamRepository); }
 export function createHttpHandler(options: {

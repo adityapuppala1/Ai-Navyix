@@ -91,10 +91,10 @@ export function credentials(runId = randomUUID()) {
     password: `Lab-${hex(18)}` }]));
   return { runId, database: 'navyix_connected_lab', dbName: `navyix-connected-db-${runId}`, idpName: `navyix-connected-idp-${runId}`,
     adminPassword: hex(32), runtimePassword: hex(32), browserPassword: hex(32), sessionKey: hex(32), invitationKey: hex(32),
-    clientSecret: hex(32), users };
+    clientSecret: hex(32), ciSigningKey: randomBytes(32).toString('base64url'), users };
 }
 export function secretsOf(c) {
-  return [c.adminPassword, c.runtimePassword, c.browserPassword, c.sessionKey, c.invitationKey, c.clientSecret,
+  return [c.adminPassword, c.runtimePassword, c.browserPassword, c.sessionKey, c.invitationKey, c.clientSecret, c.ciSigningKey,
     ...Object.values(c.users).map(u => u.password)];
 }
 
@@ -174,12 +174,14 @@ export function databaseUrls(c, port, caFile) {
 const FLAGS = { NAVYIX_API_ENABLED: 'true', NAVYIX_TEAM_ENABLED: 'true', NAVYIX_JOURNAL_ENABLED: 'true',
   NAVYIX_DIRECTORY_ENABLED: 'true', NAVYIX_INVITATIONS_ENABLED: 'true', NAVYIX_LIFECYCLE_ENABLED: 'true', NAVYIX_GITHUB_ENABLED: 'false',
   // G5: the deterministic fake adapter only (refused in production); no provider key exists in the lab.
-  NAVYIX_AI_ENABLED: 'true', NAVYIX_AI_PROVIDER: 'fake-lab' };
+  NAVYIX_AI_ENABLED: 'true', NAVYIX_AI_PROVIDER: 'fake-lab',
+  // G5 part 2: signed CI evidence from the labelled local fake source only (refused in production).
+  NAVYIX_CI_EVIDENCE_ENABLED: 'true', NAVYIX_CI_SOURCE: 'fake-lab' };
 export function apiEnvironment(base, c, { urls, idp, apiPort, caFile }) {
   return { ...base, ...FLAGS, NODE_ENV: 'test', DATABASE_URL: urls.runtime, MIGRATION_DATABASE_URL: '',
     OIDC_ISSUER: idp.issuer, OIDC_JWKS_URL: idp.jwks, OIDC_TOKEN_PROFILE: 'jwt-access', OIDC_AUDIENCE: AUDIENCE,
     OIDC_CLIENT_ID: CLIENT_ID, OIDC_REQUIRED_SCOPE: SCOPE, NAVYIX_INVITATION_USERINFO_URL: idp.userinfo,
-    NAVYIX_INVITATION_KEY: c.invitationKey, API_PORT: String(apiPort), API_HOST: '127.0.0.1', NODE_EXTRA_CA_CERTS: caFile };
+    NAVYIX_INVITATION_KEY: c.invitationKey, NAVYIX_CI_SIGNING_KEY: c.ciSigningKey, API_PORT: String(apiPort), API_HOST: '127.0.0.1', NODE_EXTRA_CA_CERTS: caFile };
 }
 export function webEnvironment(base, c, { urls, idp, apiPort, webPort, caFile }) {
   return { ...base, ...FLAGS, NAVYIX_BROWSER_ENABLED: 'true', NODE_ENV: 'test', NAVYIX_ALLOW_HTTP_LOOPBACK: 'true',
@@ -267,14 +269,15 @@ export async function execute(root, settings, dependencies = {}) {
   const { run = runProcess, signal, env = process.env, progress = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)),
     makeCredentials = credentials, pickPort = freePort, service = startService, fetchUrl = probe } = dependencies;
   const checks = dependencies.checks ?? prerequisites(root);
-  const report = { schemaVersion: 1, gate: 'G3+G4+G5.1', scope: 'disposable Keycloak + PostgreSQL, real Nest API and Next production build, Chromium',
+  const report = { schemaVersion: 1, gate: 'G3+G4+G5.1+G5.2', scope: 'disposable Keycloak + PostgreSQL, real Nest API and Next production build, Chromium',
     startedAt: new Date().toISOString(), status: 'blocked', checks, steps: [], cleanup: { status: 'not-created' },
     notProven: ['Production identity provider (e.g. Cognito) and its claim profile', 'Firefox/WebKit and mobile browsers', 'HTTPS public origin with __Host- cookies behind a real proxy',
       'Load, availability, backup/recovery', 'Container images of the app', 'Real GitHub evidence collection (disabled in the lab)',
       'Expired invitation is simulated by shifting its stored timestamps with administrative SQL (no wall-clock wait)',
       'Organization deletion processing (operator script) is exercised by the strict integration lab, not this browser journey',
       'Member erasure runs the operator script with --allow-early (the 72-hour cooling-off is not waited out) as the disposable postgres superuser',
-      'G5 AI drafts use the deterministic fake adapter: no real provider call, model quality or provider retention/region behaviour is exercised'] };
+      'G5 AI drafts use the deterministic fake adapter: no real provider call, model quality or provider retention/region behaviour is exercised',
+      'G5.2 CI evidence uses the labelled FAKE LAB SOURCE posting to the loopback API: no real CI provider, GitHub webhook, internet delivery or multi-instance rate limiting is exercised'] };
   let c, safeEnv, secrets = [], workDir, completed = false;
   const containers = [];
   const services = [];

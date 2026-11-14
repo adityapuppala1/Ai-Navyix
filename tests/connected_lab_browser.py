@@ -7,10 +7,15 @@ Database traces are read with psql inside the disposable container and contain n
 """
 from __future__ import annotations
 import datetime as dt
+import hashlib
+import hmac
 import json
 import os
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -59,6 +64,11 @@ CHECKS: list[tuple[str, str]] = [
     ('ai-contributor-run', 'G5: Contributor runs a gap review with the fake adapter through the UI; the draft is labelled, cites only sent records and is audited'),
     ('ai-revoke-blocks', 'G5: Owner revokes the approval in the UI; the contributor next run is refused and no run row is added'),
     ('ai-foreign-denied', 'G5: Org B owner is denied every org A AI endpoint'),
+    ('ci-register-owner', 'G5.2: Owner registers a CI source on the evidence screen; the signing key is shown once and only its fingerprint is stored; audited'),
+    ('ci-ingest-fake-source', 'G5.2: The labelled FAKE LAB SOURCE sends a signed delivery to the real API; it is stored once with provenance; replay, reused ID, stale timestamp, bad signature and payload project IDs are refused'),
+    ('ci-ui-associated', 'G5.2: The delivery appears on the evidence screen associated with the exact build and test revision, labelled not independent'),
+    ('ci-readiness-cites', 'G5.2: Server readiness cites the delivery with its provenance (source, delivery ID, digest, received time) and never as independent evidence'),
+    ('ci-foreign-denied', 'G5.2: Org B cannot read, register or inject CI evidence for org A; deliveries are immutable in PostgreSQL'),
     ('csrf-denied', 'Mutations without the CSRF token, or with a foreign Origin, are rejected and not forwarded'),
     ('bearer-refused', 'A request carrying its own Authorization header is refused by the browser boundary'),
     ('cross-tab-logout', 'Sign out in one tab clears another tab; the cookie is removed and reload stays signed out'),
@@ -223,6 +233,7 @@ class Journey:
                 self.foreign_tenant()
                 self.lifecycle_journey()
                 self.ai_journey()
+                self.ci_journey()
                 self.boundary_checks()
                 self.session_lifecycle()
                 self.check('no-page-errors', lambda: (_ for _ in ()).throw(AssertionError(self.errors)) if self.errors else None)
@@ -842,7 +853,7 @@ class Journey:
             audit_before = self.sql(f"""SELECT md5(string_agg(id::text||coalesce("actorId",'')||action||"entityId"||metadata::text||"createdAt"::text, ',' ORDER BY id))
               FROM "AuditEvent" WHERE "orgId"='{a}';""")
             dry = self.operator('--request', request_id)
-            assert dry['mode'] == 'dry-run' and dry['plan'] == {'identity': 'pseudonymise', 'otherMemberships': 0, 'invitations': 1}, dry
+            assert dry['mode'] == 'dry-run' and dry['plan'] == {'identity': 'pseudonymise', 'otherMemberships': 0, 'invitations': 1, 'ciRegistrations': 0}, dry
             assert self.sql(f"SELECT email FROM \"User\" WHERE id='{invitee_id}';") == email, 'dry run must change nothing'
             done = self.operator('--request', request_id, '--execute', '--confirm-user', invitee_id, '--allow-early', extra_env={'CONFIRM_MEMBER_ERASURE': a})
             assert done['mode'] == 'executed' and done['erased'] == {'invitations': 1, 'identity': 1, 'request': 1}, done
@@ -993,6 +1004,133 @@ class Journey:
             assert self.ai_count('approval') == 1
             return {k: [v['status'], v['code']] for k, v in tries.items()}
         self.check('ai-foreign-denied', foreign)
+
+    def ci_deliver(self, org, reg, secret, body, delivery=None, ts=None, signature=None):
+        """FAKE LAB SOURCE: signs exactly like a CI sender and posts straight to the lab API on loopback."""
+        delivery = delivery or str(uuid.uuid4()); ts = ts or int(time.time())
+        raw = json.dumps(body).encode()
+        mac = signature or 'v1=' + hmac.new(secret.encode(), f'{ts}.{delivery}.'.encode() + raw, hashlib.sha256).hexdigest()
+        req = urllib.request.Request(f"{self.cfg['apiOrigin']}/v1/ci/orgs/{org}/registrations/{reg}/deliveries", data=raw, method='POST',
+                                     headers={'content-type': 'application/json', 'x-navyix-delivery': delivery, 'x-navyix-timestamp': str(ts), 'x-navyix-signature': mac})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status, json.loads(r.read() or b'null'), delivery
+        except urllib.error.HTTPError as e:
+            data = e.read()
+            return e.code, (json.loads(data) if data else None), delivery
+
+    def open_evidence(self, page):
+        page.goto(self.origin + '/workspace/evidence')
+        expect(page.get_by_role('button', name='Connect organization')).to_be_visible()
+        page.get_by_label('Organization ID', exact=True).fill(self.cfg['orgA'])
+        page.get_by_role('button', name='Connect organization').click()
+        page.wait_for_load_state('networkidle')
+        select = page.locator('navyix-evidence-workbench select[name="project"]')
+        if select.count() and select.input_value() != self.project_id:
+            select.select_option(self.project_id); page.wait_for_load_state('networkidle')
+        expect(page.get_by_role('heading', name='Results received from CI')).to_be_visible()
+
+    def ci_journey(self):
+        owner, a, b, pid = self.owner, self.cfg['orgA'], self.cfg['orgB'], self.project_id
+        state = {}
+
+        def register():
+            self.open_evidence(owner)
+            owner.get_by_role('button', name='Register CI source').click()
+            owner.get_by_role('dialog').get_by_label('Label').fill('Lab fake runner')
+            owner.get_by_role('dialog').get_by_role('button', name='Register source').click()
+            key = owner.get_by_role('textbox', name='Signing key')
+            expect(key).to_be_visible()
+            state['secret'] = key.input_value(); secrets.append(state['secret'])
+            key.evaluate("e => { e.value = ''; e.setAttribute('value', '') }")  # never capture the key in a screenshot
+            self.shot(owner, 'ci-signing-key-drawer-blanked')
+            owner.get_by_role('button', name='I stored the key').click()
+            row = json.loads(self.sql(f"""SELECT json_build_object('id',id,'source',source,'state',state,'fingerprint',key_fingerprint)
+              FROM navyix_ci.registration WHERE org_id='{a}' AND project_id='{pid}';"""))
+            assert row['source'] == 'fake-lab' and row['state'] == 'active', row
+            dump = self.sql(f"SELECT row_to_json(r)::text FROM navyix_ci.registration r WHERE id='{row['id']}';")
+            assert state['secret'] not in dump and hashlib.sha256(state['secret'].encode()).hexdigest() == row['fingerprint']
+            assert self.sql(f"SELECT count(*) FROM \"AuditEvent\" WHERE \"orgId\"='{a}' AND action='ci.registration.create';") == '1'
+            state['reg'] = row['id']
+            return {'registrationId': row['id'], 'source': row['source'], 'secretStored': False}
+        self.check('ci-register-owner', register, owner)
+
+        def ingest():
+            project = self.api(owner, 'GET', self.project_path())['data']
+            build = next(x for x in project['builds'] if x['id'] == 'BLD-001'); test = project['testCases'][0]
+            state['run'] = 'fake-lab-' + uuid.uuid4().hex[:8]
+            body = {'schemaVersion': 1, 'kind': 'navyix-ci-test-results', 'runId': state['run'], 'buildId': build['id'], 'artifactDigest': build['artifactDigest'],
+                    'environment': build['environment'], 'commitSha': build['commitSha'], 'executedAt': dt.datetime.now(dt.timezone.utc).isoformat(),
+                    'results': [{'testCaseId': test['id'], 'testCaseRevision': test['revision'], 'status': 'passed'}]}
+            status, data, delivery = self.ci_deliver(a, state['reg'], state['secret'], body)
+            assert status == 202 and data['association'] == 'matched' and data['independent'] is False, (status, data)
+            state['delivery'], state['test'] = delivery, test['id']
+            dup = self.ci_deliver(a, state['reg'], state['secret'], body, delivery=delivery)
+            reused = self.ci_deliver(a, state['reg'], state['secret'], {**body, 'runId': state['run'] + '-x'}, delivery=delivery)
+            badsig = self.ci_deliver(a, state['reg'], state['secret'], body, signature='v1=' + '0' * 64)
+            stale = self.ci_deliver(a, state['reg'], state['secret'], body, ts=int(time.time()) - 900)
+            withproject = self.ci_deliver(a, state['reg'], state['secret'], {**body, 'projectId': pid})
+            assert dup[0] == 200 and dup[1]['duplicate'] is True, dup[:2]
+            assert reused[0] == 409 and reused[1]['error']['code'] == 'DELIVERY_REPLAY', reused[:2]
+            assert badsig[0] == 401 and stale[0] == 401 and withproject[0] == 400, (badsig[:2], stale[:2], withproject[:2])
+            row = json.loads(self.sql(f"""SELECT json_build_object('n',count(*),'source',min(source),'digest',min(payload_sha256),'association',min(association))
+              FROM navyix_ci.delivery WHERE org_id='{a}' AND delivery_id='{delivery}';"""))
+            assert row['n'] == 1 and row['source'] == 'fake-lab' and row['digest'].startswith('sha256:') and row['association'] == 'matched', row
+            assert self.sql(f"SELECT count(*) FROM \"AuditEvent\" WHERE \"orgId\"='{a}' AND action='ci.delivery.ingest' AND \"actorId\" IS NULL;") == '1'
+            self.out['traces']['ciDelivery'] = {'deliveryId': delivery, 'payloadSha256': row['digest'], 'association': row['association']}
+            return {'accepted': status, 'duplicate': dup[0], 'reusedId': reused[0], 'badSignature': badsig[0], 'stale': stale[0], 'payloadNamesProject': withproject[0]}
+        self.check('ci-ingest-fake-source', ingest)
+
+        def ui():
+            self.open_evidence(owner)
+            row = owner.get_by_role('button', name=f"{state['run']} Delivery")
+            expect(row).to_be_visible()
+            row.click()
+            drawer = owner.get_by_role('dialog')
+            expect(drawer).to_be_visible()
+            text = drawer.text_content()
+            assert 'BLD-001' in text and state['delivery'] in text and 'Not independent evidence' in text and 'FAKE LAB SOURCE' in text, text[:400]
+            self.shot(owner, 'ci-delivery-drawer')
+            owner.keyboard.press('Escape'); expect(owner.get_by_role('dialog')).to_have_count(0)
+            return {'run': state['run'], 'build': 'BLD-001'}
+        self.check('ci-ui-associated', ui, owner)
+
+        def readiness():
+            r = self.api(owner, 'GET', self.project_path() + '/readiness?stage=release&buildId=BLD-001')
+            assert r['status'] == 200, r
+            c = next(x for x in r['data']['criteria'] if x['key'] == f"test:{state['test']}")
+            d = c['evidence'][0]['provenanceDetail']
+            assert d['source'] == 'fake-lab' and d['independent'] is False and d['deliveryId'] == state['delivery'] and d['payloadSha256'].startswith('sha256:') and d['receivedAt'], d
+            assert 'FAKE LAB SOURCE' in c['reason'] and 'not independent' in c['reason'], c['reason']
+            assert r['data']['ciEvidence']['independent'] is False and c['independentlyVerified'] is False and r['data']['independentlyVerified'] is False
+            assert r['data']['verificationNotice'].startswith('Not independently verified'), r['data']['verificationNotice']
+            owner.goto(self.origin + '/workspace'); self.choose_org(owner, 'Lab Org A')
+            owner.wait_for_load_state('networkidle'); self.nav(owner, 'readiness')
+            expect(owner.get_by_text('FAKE LAB SOURCE', exact=False).first).to_be_visible()
+            expect(owner.get_by_text('Not independently verified.', exact=False).first).to_be_visible()
+            self.shot(owner, 'ci-readiness-cites')
+            return {'criterion': c['key'], 'status': c['status'], 'source': d['source'], 'independent': d['independent'], 'evidenceTrust': r['data']['evidenceTrust']}
+        self.check('ci-readiness-cites', readiness, owner)
+
+        def foreign():
+            fctx = self.context(); fpage = self.sign_in(fctx, 'ownerB')
+            base = f'api/orgs/{a}/projects/{pid}/ci'
+            tries = {'deliveries': self.api(fpage, 'GET', base + '/deliveries'), 'registrations': self.api(fpage, 'GET', base + '/registrations'),
+                     'register': self.api(fpage, 'POST', base + '/registrations', {'label': 'intruder'}),
+                     'revoke': self.api(fpage, 'POST', f"{base}/registrations/{state['reg']}/revoke", {})}
+            fctx.close()
+            for k, v in tries.items():
+                assert v['status'] == 404, (k, v)
+                assert self.name not in json.dumps(v['data']), (k, 'leak')
+            before = self.sql(f"SELECT count(*) FROM navyix_ci.delivery WHERE org_id IN ('{a}','{b}');")
+            inject = self.ci_deliver(b, state['reg'], state['secret'], {'schemaVersion': 1})
+            assert inject[0] == 401, inject[:2]
+            assert self.sql(f"SELECT count(*) FROM navyix_ci.delivery WHERE org_id IN ('{a}','{b}');") == before
+            immutable = subprocess.run(['docker', 'exec', '-i', self.cfg['dbContainer'], 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', self.cfg['database']],
+                                       input=f"UPDATE navyix_ci.delivery SET association='unmatched' WHERE org_id='{a}';", capture_output=True, text=True, timeout=60)
+            assert immutable.returncode != 0 and 'immutable' in immutable.stderr, immutable.stderr[-200:]
+            return {**{k: [v['status'], v['code']] for k, v in tries.items()}, 'injectUnderOrgB': inject[0], 'superuserUpdateRefused': True}
+        self.check('ci-foreign-denied', foreign)
 
     def boundary_checks(self):
         page = self.owner

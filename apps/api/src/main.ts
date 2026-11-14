@@ -33,6 +33,9 @@ async function bootstrap(): Promise<void> {
   const aiEnabled = process.env.NAVYIX_AI_ENABLED;
   if (aiEnabled && !['true', 'false'].includes(aiEnabled)) throw new Error('NAVYIX_AI_ENABLED must be true or false.');
   if (aiEnabled === 'true' && enabled !== 'true') throw new Error('AI assistance requires the authenticated API.');
+  const ciEnabled = process.env.NAVYIX_CI_EVIDENCE_ENABLED;
+  if (ciEnabled && !['true', 'false'].includes(ciEnabled)) throw new Error('NAVYIX_CI_EVIDENCE_ENABLED must be true or false.');
+  if (ciEnabled === 'true' && enabled !== 'true') throw new Error('CI evidence requires the authenticated API.');
   let disconnect: (() => Promise<void>) | undefined;
   try {
     if (enabled === 'true') {
@@ -94,7 +97,21 @@ async function bootstrap(): Promise<void> {
           onError: event => console.error(JSON.stringify(event))
         }));
       }
-      const service = new runtime.WorkflowService(repository);
+      // G5 part 2 signed CI evidence: off unless NAVYIX_CI_EVIDENCE_ENABLED=true; misconfiguration fails closed.
+      // Only the labelled local fake source exists; deliveries are cited by readiness but never as independent evidence.
+      const ci = runtime.ciConfig(process.env);
+      let ciService: InstanceType<typeof runtime.CiEvidenceService> | null = null;
+      if (ci) {
+        const ciRepository = new runtime.PrismaCiRepository(database);
+        await ciRepository.assertRuntime();
+        ciService = new runtime.CiEvidenceService(ciRepository, { config: ci });
+        app.use('/v1', runtime.createCiEvidenceHandler({
+          service: ciService,
+          authenticate: runtime.createAuthenticator(config, jose),
+          onError: event => console.error(JSON.stringify(event))
+        }));
+      }
+      const service = new runtime.WorkflowService(repository, { ciEvidence: ciService });
       const githubService = githubEnabled === 'true' ? new runtime.GitHubEvidenceService(service, runtime.githubConnections(process.env)) : null;
       if (journalEnabled === 'true') {
         const journalRepository = new runtime.PrismaEvidenceJournalRepository(database);

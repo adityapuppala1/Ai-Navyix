@@ -116,6 +116,7 @@ POINTS = {
     'team_browser': ['project role choices cannot exceed organization role', 'clearing the search restores all rows', 'uncertain result keeps change controls dis'],
     'journal_browser': ['capture requires named confirmation', 'lost acknowledgement exp', 'raw record opens in a drawer', 'clearing search restores'],
     'github_evidence_browser': ['limits remain visible', 'job detail opens in a drawer dialog', 'skipped status stays distinct', 'access denied clears observation'],
+    'ci_evidence_browser': ['fake source is labelled', 'delivery opens in a drawer with provenance', 'revoke confirmation is an alert dialog', 'viewer sees an empty state'],
     'invitations_browser': ['creation is announced by a status toast', 'revoke confirmation focuses Cancel'],
     'invitation_recovery_browser': ['confirmed save with failed refresh is explicitly labeled saved'],
     'organization_workspace_browser': ['actual workspace client opens the selected organization', 'unhandled selection reports a recoverable error'],

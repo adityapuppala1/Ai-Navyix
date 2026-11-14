@@ -50,7 +50,8 @@ async function access(tx, projectId) {
   return { actor, projectRole: membership.role };
 }
 export class WorkflowService {
-  constructor(repository, { clock = Date.now } = {}) { this.repository = repository; this.clock = clock; }
+  /** ciEvidence (optional, G5 part 2): supplies stored signed CI deliveries; readiness re-associates them in the domain. */
+  constructor(repository, { clock = Date.now, ciEvidence = null } = {}) { this.repository = repository; this.clock = clock; this.ciEvidence = ciEvidence; }
   async transact(principal, orgId, fn) {
     const context = scope(principal, orgId);
     try { return await this.repository.transaction(context, fn); }
@@ -142,7 +143,9 @@ export class WorkflowService {
   async assess(principal, orgId, projectId, target) {
     object(target, ['stage', 'buildId', 'environment']);
     const project = await this.get(principal, orgId, projectId);
-    return domain(() => assessProject(project, target, this.clock()));
+    // Access was checked above; the guarded CI function re-checks it for the same account before returning deliveries.
+    const ciDeliveries = this.ciEvidence ? await this.ciEvidence.evidenceFor(principal, orgId, projectId) : [];
+    return domain(() => assessProject({ ...project, ciDeliveries }, target, this.clock()));
   }
   async template(principal, orgId, projectId, buildId) {
     const project = await this.get(principal, orgId, projectId);

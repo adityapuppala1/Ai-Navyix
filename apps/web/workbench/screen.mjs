@@ -7,7 +7,7 @@ import { kit } from './ui-kit.mjs';
 export const SCREEN_SECTIONS = Object.freeze([
   { key: 'workspace', label: 'Workspace', icon: 'dashboard', href: '/workspace' },
   { key: 'team', label: 'Team access', icon: 'users', href: '/workspace/team' },
-  { key: 'evidence', label: 'GitHub evidence', icon: 'build', href: '/workspace/evidence' },
+  { key: 'evidence', label: 'Build & test evidence', icon: 'build', href: '/workspace/evidence' },
   { key: 'history', label: 'Saved observations', icon: 'history', href: '/workspace/evidence/history' },
   { key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations' },
   { key: 'members', label: 'Members & data', icon: 'users', href: '/workspace/members' },

@@ -118,7 +118,7 @@ test('live PostgreSQL lifecycle remainders: ownership transfer, restore, member 
     await t.test('operator erasure: dry run, confirmations, cooling-off; pseudonymises identity and invitations; audit rows unchanged plus one completion row', async () => {
       const before = await admin.auditEvent.findMany({ where: { orgId: orgs[0] }, orderBy: { id: 'asc' } });
       const dry = await processErasure(admin, { request: erasureId, execute: false });
-      assert.equal(dry.mode, 'dry-run'); assert.deepEqual(dry.plan, { identity: 'pseudonymise', otherMemberships: 0, invitations: 1 });
+      assert.equal(dry.mode, 'dry-run'); assert.deepEqual(dry.plan, { identity: 'pseudonymise', otherMemberships: 0, invitations: 1, ciRegistrations: 0 });
       assert.equal((await admin.user.findUnique({ where: { id: leaver } })).email, email(leaver), 'dry run changes nothing');
       await assert.rejects(processErasure(admin, { request: erasureId, execute: true, confirmUser: viewer }, { confirmOrg: orgs[0] }), /Confirmation/);
       await assert.rejects(processErasure(admin, { request: erasureId, execute: true, confirmUser: leaver }, { confirmOrg: orgs[1] }), /Confirmation/);

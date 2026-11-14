@@ -21,6 +21,7 @@ SUITES = {
     'team_browser': ('team_browser.py', ['--offline'], True),
     'journal_browser': ('journal_browser.py', [], True),
     'github_evidence_browser': ('github_evidence_browser.py', ['--offline'], True),
+    'ci_evidence_browser': ('ci_evidence_browser.py', ['--offline'], True),
     'invitations_browser': ('invitations_browser.py', [], True),
     'invitation_recovery_browser': ('invitation_recovery_browser.py', [], True),
     'organization_workspace_browser': ('organization_workspace_browser.py', [], True),

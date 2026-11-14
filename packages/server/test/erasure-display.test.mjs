@@ -8,8 +8,9 @@ const fn = (text, head) => { const i = text.indexOf(head); assert.ok(i >= 0, hea
 
 test('erasure display migration: additive, after 202611140010, one guarded helper, no table/policy/data change', async () => {
   const names = (await readdir(dir)).filter(n => /^\d{12}_/.test(n)).sort();
-  assert.equal(names.at(-1), '202611140011_erasure_display');
-  assert.equal(names.at(-2), '202611140010_lifecycle_remainders');
+  const at = names.indexOf('202611140011_erasure_display');
+  assert.ok(at > 0, 'migration present');
+  assert.equal(names[at - 1], '202611140010_lifecycle_remainders');
   // Outside the function bodies the migration only creates the helper and re-asserts owners and grants.
   const outside = sql.replace(/AS \$\$[\s\S]*?END \$\$;/g, '');
   assert.doesNotMatch(outside, /\bDROP\b|DELETE FROM|\bTRUNCATE\b|CREATE TABLE|ALTER TABLE|CREATE POLICY|\bUPDATE\b|\bINSERT\b/i);

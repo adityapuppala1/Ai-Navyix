@@ -5,6 +5,7 @@ import { organizationProxyTarget } from './organization-route.mjs';
 import { invitationProxyTarget } from './invitation-route.mjs';
 import { lifecycleProxyTarget } from './lifecycle-route.mjs';
 import { aiProxyTarget } from './ai-route.mjs';
+import { ciProxyTarget } from './ci-route.mjs';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const id = new RegExp(`^${UUID}$`, 'i');
@@ -37,6 +38,8 @@ function proxyTarget(url, method) {
   if (lifecycleTarget) return lifecycleTarget;
   const aiTarget = aiProxyTarget(url, method);
   if (aiTarget) return aiTarget;
+  const ciTarget = ciProxyTarget(url, method);
+  if (ciTarget) return ciTarget;
   const organizationTarget = organizationProxyTarget(url, method);
   if (organizationTarget) return organizationTarget;
   const route = new RegExp(`^/api/browser/api/orgs/(${UUID})/projects(?:/(${UUID})(?:/(commands|readiness|report-template|github-evidence|github-observations(?:/${UUID})?|team|team/commands|assessments/ASM-\\d{3}))?)?$`, 'i').exec(url.pathname);

@@ -37,7 +37,7 @@ def main():
           transferable:owner&&!m.self&&m.role!=='OWNER'&&m.status==='active',restorable:owner&&m.status==='removed'&&!m.erasure,erasable:owner&&m.status==='removed'&&!m.erasure};});
         const usage=()=>({orgId:org,organizationName:'Navyix Engineering',actorRole:'OWNER',measuredAt:new Date().toISOString(),deletionRequest:deletion,
           usage:[['projects',3,100],['activeMembers',members.filter(m=>m.status==='active').length,null],['inactiveMembers',members.filter(m=>m.status!=='active').length,null],
-            ['pendingInvitations',1,50],['invitationRecords',4,200],['savedAssessments',2,null],['githubObservations',0,null],['auditEvents',12,null]].map(([key,used,limit])=>({key,used,limit}))});
+            ['pendingInvitations',1,50],['invitationRecords',4,200],['savedAssessments',2,null],['githubObservations',0,null],['ciDeliveries',0,null],['auditEvents',12,null]].map(([key,used,limit])=>({key,used,limit}))});
         window.fetch=async(path,init={})=>{
           const key=init.headers?.['idempotency-key'];calls.push({path,method:init.method||'GET',body:init.body,key});
           if(path.endsWith('/session'))return Response.json({authenticated:true,csrfToken:'synthetic-csrf',expiresAt:new Date(Date.now()+3600000).toISOString()});
@@ -46,7 +46,7 @@ def main():
           if(mode==='denied')return Response.json({error:{code:'NOT_FOUND',message:'Organization, member or request is unavailable for this account.'}},{status:404});
           if(path.endsWith('/lifecycle/usage'))return Response.json(usage());
           if(path.includes('/lifecycle/members?'))return Response.json({orgId:org,actorRole,members:listed(),next:null});
-          if(path.endsWith('/lifecycle/export'))return Response.json({format:'navyix-organization-export/2',exportedAt:new Date().toISOString(),requestId:key,organization:{id:org,name:'Navyix Engineering',slug:'navyix-eng'},members:members.map(m=>({userId:m.userId,email:m.email,role:m.role,status:m.status})),projects:[{id:id(9),name:'Synthetic'}],savedAssessments:[{id:'ASM-001',pad:'x'.repeat(4000000)}],githubObservations:[],invitations:[],deletionRequests:[],erasureRequests:[],auditEvents:[]});
+          if(path.endsWith('/lifecycle/export'))return Response.json({format:'navyix-organization-export/2',exportedAt:new Date().toISOString(),requestId:key,organization:{id:org,name:'Navyix Engineering',slug:'navyix-eng'},members:members.map(m=>({userId:m.userId,email:m.email,role:m.role,status:m.status})),projects:[{id:id(9),name:'Synthetic'}],savedAssessments:[{id:'ASM-001',pad:'x'.repeat(4000000)}],githubObservations:[],ciDeliveries:[],ciRegistrations:[],invitations:[],deletionRequests:[],erasureRequests:[],auditEvents:[]});
           const m=/members\\/([^/]+)\\/(suspend|reactivate|remove|restore|transfer-ownership)$/.exec(path);
           if(m){
             if(receipts.has(key))return Response.json(receipts.get(key));

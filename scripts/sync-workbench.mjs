@@ -16,4 +16,5 @@ await copyFile(path.join(root, 'packages/browser-session/src/organization-client
 await copyFile(path.join(root, 'packages/browser-session/src/invitation-client.mjs'), path.join(destination, 'invitation-client.mjs'));
 await copyFile(path.join(root, 'packages/browser-session/src/lifecycle-client.mjs'), path.join(destination, 'lifecycle-client.mjs'));
 await copyFile(path.join(root, 'packages/browser-session/src/ai-client.mjs'), path.join(destination, 'ai-client.mjs'));
+await copyFile(path.join(root, 'packages/browser-session/src/ci-client.mjs'), path.join(destination, 'ci-client.mjs'));
 console.log('Navyix workbench assets synchronized from canonical source.');

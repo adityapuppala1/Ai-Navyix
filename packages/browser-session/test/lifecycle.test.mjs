@@ -46,12 +46,12 @@ test('a lifecycle-only upstream status like 413 is forwarded, unknown statuses a
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const usage = (extra = {}) => ({ orgId: id(1), organizationName: 'Org', actorRole: 'OWNER', measuredAt: new Date().toISOString(),
-  usage: ['projects', 'activeMembers', 'inactiveMembers', 'pendingInvitations', 'invitationRecords', 'savedAssessments', 'githubObservations', 'auditEvents']
+  usage: ['projects', 'activeMembers', 'inactiveMembers', 'pendingInvitations', 'invitationRecords', 'savedAssessments', 'githubObservations', 'ciDeliveries', 'auditEvents']
     .map(key => ({ key, used: 1, limit: key === 'projects' ? 100 : null })), deletionRequest: null, ...extra });
 const member = { userId: id(5), email: 'm@example.com', role: 'VIEWER', status: 'active', revision: 0, changeable: true, self: false, accountActive: true,
   transferable: true, restorable: false, erasable: false, erasure: null };
 const exportDoc = key => ({ format: 'navyix-organization-export/2', requestId: key, organization: { id: id(1), slug: 'org' }, members: [], projects: [], savedAssessments: [],
-  githubObservations: [], invitations: [], auditEvents: [] });
+  githubObservations: [], ciDeliveries: [], ciRegistrations: [], invitations: [], auditEvents: [] });
 function client(custom) {
   const calls = []; let i = 100;
   const api = { authenticated: true, generation: 1, uuid: () => id(i++), request: async (path, init = {}) => {

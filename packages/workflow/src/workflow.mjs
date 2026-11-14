@@ -211,12 +211,15 @@ export function assessProject(project, target = {}, now = Date.now()) {
         'Define or revise a linked test, its steps and expected result.', requirement.owner, cases);
     }
   }
+  // Signed CI deliveries (G5 part 2) are attached by the server, re-associated here against the CURRENT project.
+  const ci = ciReports(project, project.ciDeliveries || [], now);
+  const reports = [...project.reports, ...ci];
   if (level >= 3) {
     add('test-count', 'Mandatory test definitions exist', project.testCases.length ? 'Met' : 'Unknown',
       project.testCases.length ? 'All defined tests are mandatory in this starter policy.' : 'No tests exist; an empty suite cannot establish readiness.', 'Add test cases.');
     for (const testCase of project.testCases) {
       const requirement = find(project.requirements, testCase.requirementId, 'Requirement');
-      const eligible = build ? project.reports.filter(r => r.buildId === build.id && r.artifactDigest === build.artifactDigest && r.environment === environment)
+      const eligible = build ? reports.filter(r => r.buildId === build.id && r.artifactDigest === build.artifactDigest && r.environment === environment)
         .flatMap(r => r.results.filter(x => x.testCaseId === testCase.id && x.testCaseRevision === testCase.revision).map(result => ({ run: r, result })))
         .sort((a, b) => Date.parse(a.run.executedAt) - Date.parse(b.run.executedAt) || Date.parse(a.run.importedAt) - Date.parse(b.run.importedAt)) : [];
       const latest = eligible.at(-1);
@@ -225,21 +228,126 @@ export function assessProject(project, target = {}, now = Date.now()) {
       else if (latest) {
         if (['failed', 'error'].includes(latest.result.status)) { status = 'Unmet'; reason = `Latest execution is ${latest.result.status}.`; }
         else if (Date.parse(latest.run.executedAt) < now - 7 * 86400_000) { status = 'Stale'; reason = 'Latest execution is older than the seven-day evidence window.'; }
-        else if (latest.result.status === 'passed') { status = 'Met'; reason = 'A passing result was supplied for the exact target. Provenance is not independently verified.'; }
+        else if (latest.result.status === 'passed') {
+          status = 'Met';
+          const d = latest.run.provenanceDetail;
+          reason = !d ? 'A passing result was supplied for the exact target. Provenance is not independently verified.'
+            : d.independent ? `A passing result for the exact target arrived in signed CI delivery ${d.deliveryId} from an independent source (${d.sourceLabel}).`
+              : `A passing result was supplied for the exact target in signed CI delivery ${d.deliveryId} from ${d.sourceLabel}. NOT independently verified: that source is not independent, and the signature only authenticates the sender.`;
+        }
         else { reason = 'Test was skipped; this is not a passing execution.'; }
       }
       const evidence = latest ? [{ testCase: copy(testCase), runId: latest.run.runId, executedAt: latest.run.executedAt,
         importedAt: latest.run.importedAt, artifactDigest: latest.run.artifactDigest, environment: latest.run.environment,
-        sourceUrl: latest.run.sourceUrl, provenance: latest.run.provenance, result: latest.result }] : [testCase];
+        sourceUrl: latest.run.sourceUrl, provenance: latest.run.provenance, result: latest.result,
+        ...(latest.run.provenanceDetail ? { provenanceDetail: copy(latest.run.provenanceDetail) } : {}) }] : [testCase];
       add(`test:${testCase.id}`, `${testCase.id} · ${testCase.title}`, status, reason,
         'Resolve the failure or missing evidence, then import a new execution for the selected target.', testCase.owner, evidence);
     }
   }
   const status = criteria.some(c => c.status === 'Unmet') ? 'Blocked' : criteria.some(c => c.status === 'Unknown' || c.status === 'Stale') ? 'Insufficient evidence' : 'Ready';
+  const cited = criteria.flatMap(c => c.evidence.map(e => e?.provenanceDetail).filter(Boolean));
+  for (const c of criteria) if (c.key.startsWith('test:') && c.status === 'Met') c.independentlyVerified = c.evidence[0]?.provenanceDetail?.independent === true;
+  const unverified = criteria.filter(c => c.independentlyVerified === false);
+  const independent = cited.some(d => d.independent);
+  const evidenceTrust = project.sample ? 'synthetic sample evidence'
+    : independent ? 'includes independent signed CI evidence; other records user-supplied and not independently verified'
+      : cited.length ? 'user-supplied and non-independent signed CI deliveries; not independently verified'
+        : 'user-supplied; not independently verified';
   return { stage, status, policyVersion: POLICY_VERSION, projectId: project.id, projectName: project.name,
     projectRevision: project.revision, environment, buildId: build?.id || null, artifactDigest: build?.artifactDigest || null,
-    evaluatedAt: new Date(now).toISOString(), advisory: true, sample: project.sample === true, evidenceTrust: project.sample ? 'synthetic sample evidence' : 'user-supplied; not independently verified',
+    evaluatedAt: new Date(now).toISOString(), advisory: true, sample: project.sample === true, evidenceTrust,
+    ciEvidence: { considered: ci.length, cited: cited.length, independent },
+    // Honesty flags (AGENTS.md): Met test criteria and a Ready result that rest on evidence that is not independent
+    // (user-supplied imports and every CI delivery today) are stated as such, never as verified.
+    independentlyVerified: false, verificationNotice: unverified.length || status === 'Ready'
+      ? 'Not independently verified: this result rests on user-supplied or non-independent evidence. It is advisory, not an approval.' : null,
     met: criteria.filter(c => c.status === 'Met').length, total: criteria.length, criteria };
+}
+
+/**
+ * CI delivery evidence (G5 part 2). A delivery is a signed, immutable record received from a registered
+ * source. The SOURCE decides trust: evidence is independent only when the source is marked independent
+ * AND the server verified the delivery signature. The local fake source is never independent.
+ * Real providers are deliberately absent until they are implemented and validated (docs/CI_EVIDENCE.md).
+ */
+export const CI_SOURCES = Object.freeze({
+  'fake-lab': Object.freeze({ label: 'FAKE LAB SOURCE', independent: false,
+    note: 'Local test source signed with a key this server issued. It is not a real CI system and never counts as independent evidence.' })
+});
+export const CI_PAYLOAD_LIMIT = 262_144;
+const CI_KEYS = ['schemaVersion', 'kind', 'runId', 'buildId', 'artifactDigest', 'environment', 'commitSha', 'executedAt', 'runUrl', 'results'];
+/** Validates a delivery body. Organization and project are never accepted from the payload: the registration decides. */
+export function parseCiDelivery(input, now = Date.now()) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Delivery must be a JSON object.');
+  if (Object.hasOwn(input, 'orgId') || Object.hasOwn(input, 'projectId') || Object.hasOwn(input, 'organizationId'))
+    fail('Delivery must not name an organization or project; the registration decides.');
+  if (Object.keys(input).some(key => !CI_KEYS.includes(key))) fail('Delivery contains an unexpected field.');
+  if (input.schemaVersion !== 1 || input.kind !== 'navyix-ci-test-results') fail('Delivery schemaVersion must be 1 and kind navyix-ci-test-results.');
+  const runId = text(input.runId, 'Run ID', 120);
+  if (typeof input.buildId !== 'string' || !/^BLD-\d{3}$/.test(input.buildId)) fail('Delivery buildId must name a recorded build (BLD-nnn).');
+  if (typeof input.artifactDigest !== 'string' || !DIGEST.test(input.artifactDigest)) fail('Delivery artifactDigest must be sha256: followed by 64 hexadecimal characters.');
+  const environment = text(input.environment, 'Environment', 80);
+  if (input.commitSha !== undefined && (typeof input.commitSha !== 'string' || !COMMIT.test(input.commitSha))) fail('Delivery commitSha must be a full hexadecimal commit SHA.');
+  const executedAt = instant(input.executedAt, 'Execution time', now);
+  if (!Array.isArray(input.results) || input.results.length < 1 || input.results.length > MAX_RECORDS) fail('Delivery must contain 1–200 test results.');
+  const seen = new Set();
+  const results = input.results.map(r => {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).some(k => !['testCaseId', 'testCaseRevision', 'status'].includes(k))) fail('Every delivery result must contain only testCaseId, testCaseRevision and status.');
+    if (typeof r.testCaseId !== 'string' || !/^TST-\d{3}$/.test(r.testCaseId) || seen.has(r.testCaseId)) fail('Delivery results need unique TST-nnn test case IDs.');
+    seen.add(r.testCaseId);
+    if (!Number.isSafeInteger(r.testCaseRevision) || r.testCaseRevision < 1) fail(`Invalid test revision for ${r.testCaseId}.`);
+    if (!OUTCOMES.includes(r.status)) fail(`Invalid outcome for ${r.testCaseId}. Use passed, failed, skipped or error.`);
+    return { testCaseId: r.testCaseId, testCaseRevision: r.testCaseRevision, status: r.status };
+  });
+  return { schemaVersion: 1, kind: 'navyix-ci-test-results', runId, buildId: input.buildId, artifactDigest: input.artifactDigest, environment,
+    ...(input.commitSha ? { commitSha: input.commitSha.toLowerCase() } : {}), executedAt, runUrl: url(input.runUrl), results };
+}
+/** Exact association with a recorded build, its artifact and environment, and current test-case revisions. */
+export function associateCiDelivery(project, delivery) {
+  const reasons = [];
+  const build = project.builds.find(b => b.id === delivery.buildId);
+  if (!build) reasons.push(`Build ${delivery.buildId} is not recorded in this project.`);
+  else {
+    if (build.artifactDigest !== delivery.artifactDigest) reasons.push(`Artifact digest does not match ${build.id}.`);
+    if (build.environment !== delivery.environment) reasons.push(`Environment does not match ${build.id}.`);
+    // Commit binding: a build with a recorded commit only associates with a delivery that names that same commit.
+    if (build.commitSha && !delivery.commitSha) reasons.push(`Delivery omits the commit recorded for ${build.id}.`);
+    else if (delivery.commitSha && build.commitSha !== delivery.commitSha) reasons.push(`Commit does not match ${build.id}.`);
+    if (Date.parse(delivery.executedAt) < Date.parse(build.builtAt)) reasons.push('Execution precedes the build.');
+  }
+  for (const r of delivery.results) {
+    const t = project.testCases.find(x => x.id === r.testCaseId);
+    if (!t) reasons.push(`${r.testCaseId} is not defined in this project.`);
+    else if (t.revision !== r.testCaseRevision) reasons.push(`${r.testCaseId} revision ${r.testCaseRevision} is not the current revision ${t.revision}.`);
+  }
+  return { status: reasons.length ? 'unmatched' : 'matched', reasons: reasons.slice(0, 50) };
+}
+/** Provenance carried by every CI-derived report. `independent` needs a source marked independent and a verified signature. */
+export function ciProvenance(record, sources = CI_SOURCES) {
+  const source = Object.hasOwn(sources, record.source) ? sources[record.source] : null;
+  const independent = Boolean(source?.independent === true && record.signatureVerified === true);
+  return { class: 'ci-delivery', source: record.source, sourceLabel: source?.label || 'UNKNOWN SOURCE', independent,
+    signatureVerified: record.signatureVerified === true, recordId: record.id, deliveryId: record.deliveryId, registrationId: record.registrationId,
+    payloadSha256: record.payloadSha256, receivedAt: record.receivedAt, signedAt: record.signedAt };
+}
+/** Stored deliveries -> report-shaped evidence. Only deliveries that still match the current project are used. */
+export function ciReports(project, records, now = Date.now(), sources = CI_SOURCES) {
+  if (!Array.isArray(records)) return [];
+  const out = [];
+  for (const record of records.slice(0, 500)) {
+    // A revoked (or unknown-state) source no longer counts for readiness; the UI still shows its deliveries.
+    if (record?.registrationState !== 'active') continue;
+    let delivery;
+    try { delivery = parseCiDelivery(record.payload, Date.parse(record.receivedAt) || now); } catch { continue; }
+    if (associateCiDelivery(project, delivery).status !== 'matched') continue;
+    const detail = ciProvenance(record, sources);
+    out.push({ projectId: project.id, runId: delivery.runId, buildId: delivery.buildId, artifactDigest: delivery.artifactDigest, environment: delivery.environment,
+      executedAt: delivery.executedAt, importedAt: new Date(record.receivedAt).toISOString(), sourceUrl: delivery.runUrl,
+      provenance: detail.independent ? 'signed CI delivery; independent source' : `signed CI delivery from ${detail.sourceLabel}; not independent`,
+      provenanceDetail: detail, results: delivery.results.map(r => ({ ...r, note: '' })) });
+  }
+  return out;
 }
 
 export function reportTemplate(project, buildId, now = Date.now()) {
