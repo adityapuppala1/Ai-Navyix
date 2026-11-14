@@ -19,7 +19,7 @@ function memoryRepo() {
     if (!['usage.record', 'credential.secret'].includes(command) && !manage) throw Object.assign(new Error('x'), { status: 403, code: 'ROLE_FORBIDDEN' });
     if (command === 'credential.create') { creds.set(payload.credentialId, { ...payload, state: 'active' }); return { credentialId: payload.credentialId, keyHint: payload.hint, state: 'active' }; }
     if (command === 'credentials') return { credentials: [...creds.values()].filter(c => c.state !== 'deleted').map(c => ({ id: c.credentialId, provider: c.provider, settings: c.settings, keyHint: c.hint, state: c.state })) };
-    if (command === 'credential.secret') { const c = creds.get(payload.credentialId); return { provider: c.provider, settings: c.settings, nonce: c.nonce, ciphertext: c.ciphertext, tag: c.tag }; }
+    if (command === 'credential.secret') { const c = creds.get(payload.credentialId); return { provider: c.provider, model: payload.model ?? null, settings: c.settings, nonce: c.nonce, ciphertext: c.ciphertext, tag: c.tag }; }
     if (command === 'credential.delete') { const c = creds.get(payload.credentialId); Object.assign(c, { state: 'deleted', nonce: null, ciphertext: null, tag: null, hint: null }); return { state: 'deleted' }; }
     if (command === 'usage.record') {
       // Same rule as navyix_byok.execute: local = 0, else seed price, else not priced.

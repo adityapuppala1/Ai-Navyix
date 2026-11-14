@@ -168,12 +168,13 @@ export class AiAssistService {
       const meta = adapter?.last || {};
       const model = approval.model, cat = entry || providerEntry(approval.provider);
       const final = done?.run?.status ?? status;
-      const outcome = final === 'completed' ? 'succeeded' : ['rejected', 'failed', 'revoked'].includes(final) ? final : 'failed';
+      // run.complete failed: the call was made but its result was not saved, and the row says exactly that.
+      const outcome = completeError ? 'completion_failed' : final === 'completed' ? 'succeeded' : ['rejected', 'failed', 'revoked'].includes(final) ? final : 'failed';
       try {
         await this.usage.record(actor, orgId, { projectId, purpose: value.purpose, provider: approval.provider, model, credentialId, runId: prepared.runId,
           local: Boolean(cat?.local) || approval.provider === 'fake', usage, contextWindow: cat?.models?.find(m => m.id === model)?.contextWindow ?? null,
           meta: { status: meta.status ?? null, latencyMs: meta.latencyMs ?? latencyMs, requestId: meta.requestId ?? null, finishReason: meta.finishReason ?? null },
-          outcome, error: callError instanceof ProviderError ? { code: callError.code, message: callError.message, providerMessage: meta.providerMessage } : callError ? { code: callError.code || 'INTERNAL_ERROR', message: 'The draft could not be produced.' } : null });
+          outcome, error: completeError && !callError ? { code: 'RUN_COMPLETE_FAILED', message: 'The provider answered but the run result could not be saved.' } : callError instanceof ProviderError ? { code: callError.code, message: callError.message, providerMessage: meta.providerMessage } : callError ? { code: callError.code || 'INTERNAL_ERROR', message: 'The draft could not be produced.' } : null });
         usageRecorded = true;
       } catch (error) {
         usageRecorded = false;

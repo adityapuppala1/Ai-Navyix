@@ -5,7 +5,7 @@
  */
 export const USAGE_FIELDS = Object.freeze(['occurredAt', 'projectId', 'actor', 'purpose', 'provider', 'model', 'credentialId', 'inputTokens', 'outputTokens',
   'totalTokens', 'contextWindow', 'contextShare', 'estimatedCost', 'currency', 'latencyMs', 'httpStatus', 'providerRequestId', 'finishReason', 'outcome',
-  'errorCode', 'errorMessage', 'runId']);
+  'errorCode', 'errorMessage', 'runId', 'valuesClamped']);
 
 /** Estimated cost; null means "not priced". Local runtimes cost 0. */
 export function estimateCost({ inputTokens, outputTokens, local }, price) {

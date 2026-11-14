@@ -38,17 +38,17 @@ export class ByokService {
    * `config` is byokConfig(env) or null. With null, usage analytics and prices still work and every credential
    * operation is refused (KEYS_DISABLED). A config object without a master key is a programming error.
    */
-  constructor(repository, { config, fetcher = null, resolver, clock = Date.now, limiter = new TestLimiter({ clock }) }) {
+  constructor(repository, { config, fetcher = null, resolver, clock = Date.now, limiter = new TestLimiter({ clock }), testTimeoutMs = 10000 }) {
     if (config !== null && !config?.masterKey) throw new Error('BYOK requires NAVYIX_AI_KEY_ENCRYPTION_KEY.');
     // Without an injected fetcher (tests), every provider call connects to the address validated by resolvePinned.
-    this.repository = repository; this.config = config; this.injectedFetcher = fetcher; this.resolver = resolver; this.clock = clock; this.limiter = limiter;
+    this.repository = repository; this.config = config; this.injectedFetcher = fetcher; this.resolver = resolver; this.clock = clock; this.limiter = limiter; this.testTimeoutMs = testTimeoutMs;
   }
   /**
-   * Keyed digest of a submitted secret for idempotency only: HMAC under the server master key, so the stored
-   * request hash (a SHA-256 over this digest and other fields) cannot be used to test guesses without that key.
+   * Keyed digest of a submitted secret for idempotency only: HMAC under an HKDF subkey of the server master key (not the
+   * sealing key), so the stored request hash (a SHA-256 over this digest and other fields) cannot be used to test guesses.
    */
   secretDigest(orgId, scope, secret) {
-    return createHmac('sha256', this.keys().masterKey).update(`navyix-ai-idempotency:v1:${orgId}:${scope}:`).update(String(secret ?? '')).digest('hex');
+    return createHmac('sha256', this.keys().hmacKey).update(`navyix-ai-idempotency:v1:${orgId}:${scope}:`).update(String(secret ?? '')).digest('hex');
   }
   get keysEnabled() { return Boolean(this.config); }
   keys() {
@@ -121,8 +121,10 @@ export class ByokService {
   }
   /** Loads and decrypts a credential for a server-side call. The plaintext never leaves this process. */
   async provider(actor, orgId, projectId, credentialId, model, runId) {
-    // The database releases ciphertext only for this actor's PENDING run under an active approval naming this credential.
-    const s = await this.repository.execute(actor, 'credential.secret', orgId, { projectId, credentialId, runId }, null);
+    // The database releases ciphertext only for this actor's PENDING run under an active approval naming this credential,
+    // this exact model and the credential's provider. The answer is checked again here: no run uses an unapproved model.
+    const s = await this.repository.execute(actor, 'credential.secret', orgId, { projectId, credentialId, runId, model }, null);
+    if (s.model !== model) throw new ApiError(409, 'APPROVAL_MISMATCH', 'The run must use the approved provider, model and credential.');
     const entry = providerEntry(s.provider);
     const key = s.ciphertext ? openKey(this.keys().masterKey, { orgId, credentialId, nonce: s.nonce, ciphertext: s.ciphertext, tag: s.tag }) : '';
     const { base, fetcher } = await this.target(entry, s.settings || {});
@@ -136,13 +138,20 @@ export class ByokService {
     if (!cred) throw new ApiError(404, 'NOT_FOUND', 'Credential unavailable.');
     this.limiter.take(orgId, credentialId);
     const entry = providerEntry(cred.provider);
-    const { base, fetcher } = await this.target(entry, cred.settings || {});
-    const s = await this.repository.execute(actor, 'credential.secret', orgId, { projectId: null, credentialId, testOnly: true }, null);
-    const key = s?.ciphertext ? openKey(this.keys().masterKey, { orgId, credentialId, nonce: s.nonce, ciphertext: s.ciphertext, tag: s.tag }) : '';
+    // One deadline (10 s by default) covers DNS resolution, the secret fetch and the provider call. If it expires before
+    // the call, nothing was sent: 504 TIMEOUT and no usage row. After the call starts, the abort is a recorded TIMEOUT.
+    const controller = new AbortController(); let timer;
+    const expired = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new ApiError(504, 'TIMEOUT', 'The connection test did not finish in time. Nothing was sent to the provider.')); }, this.testTimeoutMs); });
+    expired.catch(() => {});
+    const within = work => Promise.race([work, expired]);
     const model = cred.settings?.deployment || cred.settings?.defaultModel || entry.defaultModel || 'connection-test';
-    const p = new ByokProvider({ providerId: entry.id, base, key, model, options: cred.settings, fetcher });
-    const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 10000);
-    let result;
+    let result, key = '';
+    try {
+      const { base, fetcher } = await within(this.target(entry, cred.settings || {}));
+      const s = await within(this.repository.execute(actor, 'credential.secret', orgId, { projectId: null, credentialId, testOnly: true }, null));
+      key = s?.ciphertext ? openKey(this.keys().masterKey, { orgId, credentialId, nonce: s.nonce, ciphertext: s.ciphertext, tag: s.tag }) : '';
+      if (controller.signal.aborted) await expired;
+      const p = new ByokProvider({ providerId: entry.id, base, key, model, options: cred.settings, fetcher });
     try {
       if (p.adapter.models) {
         const r = await p.listModels({ signal: controller.signal });
@@ -156,6 +165,7 @@ export class ByokService {
     } catch (e) {
       if (!(e instanceof ProviderError)) throw e;
       result = { ok: false, status: e.meta?.status ?? null, latencyMs: e.meta?.latencyMs ?? null, code: e.code, message: e.message, providerMessage: redact(e.meta?.providerMessage, key) || null, models: [] };
+    }
     } finally { clearTimeout(timer); }
     // Connection tests are provider calls too: one usage row each (no project; model lists report no tokens).
     await this.usageRecorder.record(actor, orgId, { projectId: null, purpose: 'connection_test', provider: entry.id, model, credentialId, local: entry.local,

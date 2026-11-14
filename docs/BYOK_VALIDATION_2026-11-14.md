@@ -19,6 +19,26 @@ This page lists executed results only.
 | `node scripts/integration-lab.mjs --run --full --report .navyix/byok-lab-full-3.json` | requested-checks-passed. Live tests: 147 / 147 pass. Full build gate passed. |
 | `node scripts/connected-lab.mjs --run --report .navyix/byok-connected-final-3.json` | requested-checks-passed. Journey 56 / 56. Baseline was 50 / 50; there are 6 new BYOK checks. |
 
+## Re-review hardening (migration 202611140014_byok_hardening), executed on the final working tree
+
+Five low-severity items from the independent security re-review of commit 4be926e. Still **no real provider was called**; every provider below is a MOCK.
+
+| Command | Result |
+|---|---|
+| `node scripts/test-workspace.mjs` | 1277 declared tests: 1263 pass, 0 fail, 14 skip (before: 1268 / 1254 / 0 / 14). The 9 new tests are in `packages/server/test/ai-byok-rereview.test.mjs`. |
+| `pnpm lint` / `pnpm typecheck` / `pnpm build` | exit 0 / exit 0 / exit 0 |
+| `node scripts/ai-eval.mjs` | 23 / 23 pass (fake provider) |
+| `node scripts/integration-lab.mjs --run --full --report .navyix/byok-hardening-lab.json` | requested-checks-passed. Live tests 148 pass, 0 fail, 0 skipped (one new `byok-live` subtest). Migrations including 202611140014 applied to a disposable PostgreSQL 17. |
+| `node scripts/connected-lab.mjs --run --report .navyix/byok-hardening-connected.json` | requested-checks-passed. Journey 56 passed, 0 failed, 0 not run. |
+
+What is now proven, and how:
+
+- **One usage row per run, bound to the approval (live + static).** A second usage row for the same run is refused (`CONFLICT`); a run row naming another model or another credential is refused (404); exactly one row remains. A hard delete of a credential that usage rows reference is refused by `usage_credential_fk` (RESTRICT). The SQL text of the model/provider binding on `credential.secret` is checked statically; the live run path (contributor run, connected-lab run) passes with it. A pending run asking for a different model was **not** exercised live.
+- **valuesClamped in exports (unit + live).** Server CSV and browser CSV have the column (unit/static); the organization JSON export's `aiUsage` rows carry it and include a clamped row (live).
+- **HKDF key separation (unit).** Sealing and idempotency HMAC use two HKDF-SHA256 subkeys. New envelopes are `v2.`-prefixed; a v1 record built exactly as commit 4be926e wrote it still decrypts. The envelope is versioned; v1 is read but never written.
+- **Connection-test deadline (unit, MOCK).** A hanging DNS resolver and a hanging secret fetch each end in `504 TIMEOUT` within the deadline, with no usage row.
+- **3fff::/20 and completion_failed (unit + live).** `3fff::/20` is refused, neighbours are not. A failing `run.complete` after a MOCK call writes a usage row with outcome `completion_failed` (unit); the column check accepts that outcome (live).
+
 ## Live PostgreSQL (`packages/server/test/byok-live.test.mjs`, in the integration lab)
 
 What passed:
@@ -61,7 +81,7 @@ What passed:
   - A retried rotate with the same Idempotency-Key replays the same result.
   - A rotate or create reusing the key with a different secret returns `CONFLICT`, and only one credential is created.
   - No secret appears in receipts.
-  - The digest is keyed by the master key.
+  - The digest is keyed by the master key (since 202611140014: by an HKDF subkey of it, separate from the sealing key).
 - **Run timeout (unit).** A credential load that is slower than the run timeout fails the run with `TIMEOUT`, no provider call and no usage row.
 - **Rate limit (unit).** The per-credential and per-organization limits return 429 and reset after the window. The limit is per process.
 - **Migration and lab.** The duplicated REVOKE/GRANT lines are removed. The lab's MOCK provider token is generated per run and is in the redaction list (`secretsOf`, unit-tested).

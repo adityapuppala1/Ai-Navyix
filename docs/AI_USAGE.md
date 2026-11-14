@@ -18,11 +18,13 @@ Each row holds:
 - context window, and the share of it used;
 - estimated cost and its currency;
 - latency (time taken), HTTP status code, the provider's request or response id and the finish reason;
-- outcome, error code and sanitised error message;
+- outcome (`succeeded`, `failed`, `rejected`, `revoked`, or `completion_failed` when the provider was called but the run result could not be saved), error code and sanitised error message;
+- `valuesClamped`, true when a provider-reported value was clamped (see below);
 - run id, which links to the stored draft.
 
 A call that never reached a provider writes no usage row. That covers a disabled credential, a refused endpoint, a refused approval and an exhausted budget.
 
+- **Exactly one row per run, bound to the approval (migration 202611140014).** A unique constraint (`usage_one_per_run`) allows one row per run; a second write is refused as `CONFLICT`. A run's row must name the run's approved provider, model and credential, or it is refused. Rows reference their run and credential by foreign key with `ON DELETE RESTRICT`: deleting a credential in the product is a soft delete (key erased, row kept), so usage history always keeps its credential; only the operator purge hard-deletes, and it removes usage rows first.
 - **A run's usage write is authorised by the run.** The run row must belong to this actor, organization and project. It does not depend on live project or organization access, so a call made just before access was removed is still recorded (live-tested: such a row has outcome `revoked`). Connection-test rows stay owner/admin only.
 - **Clamping.** Provider-reported tokens, context window and latency are clamped to the column ranges, and the estimated cost to 999,999,999,999. Any clamp sets `values_clamped = true` on the row, so a row is never lost to an overflow.
   - Clamped counts still count against the daily budget, using bigint sums.
@@ -66,7 +68,7 @@ The page uses the native UI kit and shows:
 - filters: a date range using the kit calendar, provider, model, project, user and status;
 - a calls table with search, sort and pagination;
 - a details drawer for each call;
-- CSV export, built in the browser from the shown rows. Spreadsheet formula cells are neutralised, and fields containing a carriage return, a line feed, a double quote or a comma are quoted;
+- CSV export, built in the browser from the shown rows, with a `valuesClamped` column (the server CSV and the organization JSON export carry it too). Spreadsheet formula cells are neutralised, and fields containing a carriage return, a line feed, a double quote or a comma are quoted;
 - the price table editor.
 
 ## Organization lifecycle

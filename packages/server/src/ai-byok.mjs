@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP, BlockList } from 'node:net';
 /**
@@ -19,6 +19,8 @@ export function byokConfig(env) {
   const local = localEndpoints(env.NAVYIX_AI_LOCAL_ENDPOINTS || '');
   const config = { localEndpoints: local };
   Object.defineProperty(config, 'masterKey', { value: key.subarray(0, 32), enumerable: false });
+  // Separate HKDF subkey for the idempotency HMAC, so one key is never used both to encrypt and to MAC (sealing derives its own).
+  Object.defineProperty(config, 'hmacKey', { value: deriveKey(key.subarray(0, 32), 'navyix-ai-idempotency-hmac:v2'), enumerable: false });
   return Object.freeze(config);
 }
 
@@ -34,22 +36,30 @@ export function localEndpoints(value) {
   }));
 }
 
-const aad = (orgId, credentialId) => Buffer.from(`navyix-ai-credential:v1:${orgId}:${credentialId}`, 'utf8');
-/** Seal a provider key. Returns base64url strings for storage; a fresh 96-bit nonce per record. */
+/** HKDF-SHA256 subkey of the master key for one purpose (info string). */
+export const deriveKey = (masterKey, info) => Buffer.from(hkdfSync('sha256', masterKey, Buffer.alloc(0), info, 32));
+const SEAL_INFO = 'navyix-ai-credential-seal:v2';
+const aad = (orgId, credentialId, v = 'v1') => Buffer.from(`navyix-ai-credential:${v}:${orgId}:${credentialId}`, 'utf8');
+/**
+ * Seal a provider key. Returns base64url strings for storage; a fresh 96-bit nonce per record.
+ * Envelope v2 (always written): ciphertext "v2.<base64url>" under the HKDF sealing subkey, v2 associated data.
+ * Envelope v1 (written by commit 4be926e; no prefix): raw master key, v1 associated data. Still read, never written.
+ */
 export function sealKey(masterKey, { orgId, credentialId, secret }) {
   if (typeof secret !== 'string' || secret.length < 8 || secret.length > 512 || /\s/.test(secret)) throw new RangeError('The API key must be 8–512 characters with no spaces.');
   const nonce = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', masterKey, nonce);
-  cipher.setAAD(aad(orgId, credentialId));
+  const cipher = createCipheriv('aes-256-gcm', deriveKey(masterKey, SEAL_INFO), nonce);
+  cipher.setAAD(aad(orgId, credentialId, 'v2'));
   const ciphertext = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
-  return { nonce: nonce.toString('base64url'), ciphertext: ciphertext.toString('base64url'), tag: cipher.getAuthTag().toString('base64url'), hint: maskKey(secret) };
+  return { nonce: nonce.toString('base64url'), ciphertext: `v2.${ciphertext.toString('base64url')}`, tag: cipher.getAuthTag().toString('base64url'), hint: maskKey(secret) };
 }
 export function openKey(masterKey, { orgId, credentialId, nonce, ciphertext, tag }) {
   try {
-    const decipher = createDecipheriv('aes-256-gcm', masterKey, Buffer.from(nonce, 'base64url'));
-    decipher.setAAD(aad(orgId, credentialId));
+    const v2 = String(ciphertext).startsWith('v2.');
+    const decipher = createDecipheriv('aes-256-gcm', v2 ? deriveKey(masterKey, SEAL_INFO) : masterKey, Buffer.from(nonce, 'base64url'));
+    decipher.setAAD(aad(orgId, credentialId, v2 ? 'v2' : 'v1'));
     decipher.setAuthTag(Buffer.from(tag, 'base64url'));
-    return Buffer.concat([decipher.update(Buffer.from(ciphertext, 'base64url')), decipher.final()]).toString('utf8');
+    return Buffer.concat([decipher.update(Buffer.from(v2 ? ciphertext.slice(3) : ciphertext, 'base64url')), decipher.final()]).toString('utf8');
   } catch { throw new Error('The stored provider key could not be decrypted (wrong master key or tampered record).'); }
 }
 /** Only the last four characters are ever shown. */
@@ -74,7 +84,7 @@ const [BLOCKED_V4, BLOCKED_V6] = (() => {
     ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
     ['224.0.0.0', 3]]) v4.addSubnet(net, prefix, 'ipv4');
   for (const [net, prefix] of [['::', 96], ['::ffff:0:0', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 32],
-    ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]]) v6.addSubnet(net, prefix, 'ipv6');
+    ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]]) v6.addSubnet(net, prefix, 'ipv6');
   return [v4, v6];
 })();
 export function privateAddress(address) {

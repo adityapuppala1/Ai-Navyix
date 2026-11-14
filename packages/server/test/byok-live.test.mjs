@@ -57,7 +57,7 @@ test('live PostgreSQL BYOK: sealed keys, tenant isolation, approval binding, usa
     for (const [userId, role] of [[adminUser, 'ADMIN'], [contributor, 'CONTRIBUTOR'], [viewer, 'VIEWER']]) await admin.projectMembership.create({ data: { orgId: orgs[0], projectId: project, userId, role } });
     await workflow.command(p(owner), orgs[0], project, { type: 'requirement.add', input: { title: 'Login lockout', acceptance: 'Must lock after 5 failed attempts within 60 seconds.', owner: 'Synthetic owner' }, expectedRevision: 1 }, randomUUID());
 
-    let hosted, local, approvalId;
+    let hosted, local, approvalId, firstRun;
     await t.test('owners and admins manage keys; viewers, contributors and other organizations cannot', async () => {
       hosted = (await byok.createCredential(p(owner), orgs[0], { provider: 'anthropic', label: 'Hosted', apiKey: SECRET }, randomUUID())).credentialId;
       local = (await byok.createCredential(p(adminUser), orgs[0], { provider: 'ollama', label: 'Local', settings: { baseUrl: mock.origin } }, randomUUID())).credentialId;
@@ -100,12 +100,23 @@ test('live PostgreSQL BYOK: sealed keys, tenant isolation, approval binding, usa
       assert.equal(mock.seen.filter(x => x.url === '/api/chat').length, before + 1);
       assert.equal(mock.seen.at(-1).body.model, 'llama3.2:latest');
       const usage = await byok.usage(p(owner), orgs[0], {});
+      firstRun = r.run.id;
       const row = usage.rows.find(x => x.runId === r.run.id);
       assert.equal(row.inputTokens, 812); assert.equal(row.outputTokens, 41); assert.equal(row.httpStatus, 200); assert.equal(row.outcome, 'succeeded');
       assert.equal(row.estimatedCost, 0); assert.ok(row.latencyMs >= 0); assert.equal(row.finishReason, 'stop'); assert.equal(row.credentialId, local);
       await assert.rejects(byok.usage(p(viewer), orgs[0], {}), e => e.code === 'ROLE_FORBIDDEN');
       await assert.rejects(byok.usage(p(foreign), orgs[0], {}), e => e.status === 404);
       assert.equal((await byok.usage(p(foreign), orgs[1], {})).rows.length, 0, 'tenant isolation');
+    });
+    await t.test('202611140014: one usage row per run, bound to the approved provider, model and credential', async () => {
+      const base = { projectId: project, purpose: 'gap_review', provider: 'ollama', model: 'llama3.2:latest', credentialId: local, runId: firstRun, local: true, usage: null, meta: { status: 200, latencyMs: 1 }, outcome: 'succeeded' };
+      await assert.rejects(byok.usageRecorder.record(p(contributor), orgs[0], { ...base, model: 'other-model' }), e => e.status === 404, 'unapproved model');
+      await assert.rejects(byok.usageRecorder.record(p(contributor), orgs[0], { ...base, credentialId: hosted }), e => e.status === 404, 'unapproved credential');
+      await assert.rejects(byok.usageRecorder.record(p(contributor), orgs[0], base), e => e.code === 'CONFLICT', 'second row for the same run');
+      const [{ n }] = await admin.$queryRawUnsafe('SELECT count(*)::int AS n FROM navyix_byok.usage WHERE run_id=$1::uuid', firstRun);
+      assert.equal(n, 1);
+      // The completion_failed outcome is accepted by the column check (connection-test path, owner).
+      await byok.usageRecorder.record(p(owner), orgs[0], { projectId: null, purpose: 'connection_test', provider: 'ollama', model: 'llama3.2:latest', credentialId: local, local: true, usage: null, meta: {}, outcome: 'completion_failed', error: { code: 'RUN_COMPLETE_FAILED', message: 'x' } });
     });
     await t.test('a usage row is written even when project access is removed during the provider call', async () => {
       mock.state.beforeReply = () => admin.$executeRawUnsafe('UPDATE "ProjectMembership" SET active=false WHERE "orgId"=$1::uuid AND "projectId"=$2::uuid AND "userId"=$3::uuid', orgs[0], project, contributor);
@@ -164,6 +175,8 @@ test('live PostgreSQL BYOK: sealed keys, tenant isolation, approval binding, usa
       await byok.usageRecorder.record(p(owner), orgs[0], { projectId: null, purpose: 'gap_review', provider: 'anthropic', model: 'claude-opus-5-5', credentialId: hosted, usage: { inputTokens: 1000000, outputTokens: 100000 }, meta: { status: 200, latencyMs: 5 }, outcome: 'succeeded' });
       const row = (await byok.usage(p(owner), orgs[0], { provider: 'anthropic' })).rows[0];
       assert.equal(row.estimatedCost, 6); assert.equal(row.currency, 'USD');
+      // Usage history keeps its credential: a hard delete of a referenced credential row is refused (RESTRICT).
+      await assert.rejects(admin.$executeRawUnsafe('DELETE FROM navyix_byok.credential WHERE id=$1::uuid', hosted), /usage_credential_fk|foreign key/i);
     });
     await t.test('disabling or deleting the credential, or revoking the approval, blocks the next run', async () => {
       await byok.changeCredential(p(owner), orgs[0], local, 'credential.disable', randomUUID());
@@ -179,6 +192,7 @@ test('live PostgreSQL BYOK: sealed keys, tenant isolation, approval binding, usa
     await t.test('organization export has AI keys as metadata only, prices and usage rows', async () => {
       const doc = await new PrismaLifecycleRepository(db).exportDocument(p(owner), orgs[0], randomUUID());
       assert.equal(doc.aiCredentials.length, 3); assert.ok(doc.aiUsage.length >= 5); assert.equal(doc.aiPrices.length, 1);
+      assert.ok(doc.aiUsage.every(r => typeof r.valuesClamped === 'boolean') && doc.aiUsage.some(r => r.valuesClamped === true), 'export carries valuesClamped');
       const text = JSON.stringify(doc);
       assert.ok(!text.includes(SECRET) && !/key_?ciphertext|key_?nonce|key_?tag|keyHint|QRST/i.test(text));
     });

@@ -70,12 +70,14 @@ Facts were read from the official pages listed below on 2026-11-14. The unclear 
 
 ## Key storage
 
+- **Key separation (HKDF).** Two 32-byte subkeys are derived from `NAVYIX_AI_KEY_ENCRYPTION_KEY` with HKDF-SHA256 (empty salt): `navyix-ai-credential-seal:v2` seals keys and `navyix-ai-idempotency-hmac:v2` keys the idempotency HMAC. No key is used both to encrypt and to MAC.
 - **Encryption.** Each key is encrypted with AES-256-GCM:
   - a fresh 96-bit nonce per record;
-  - associated data `navyix-ai-credential:v1:<orgId>:<credentialId>`.
+  - **envelope v2 (written for every create and rotate since migration 202611140014):** ciphertext stored as `v2.<base64url>` under the sealing subkey, associated data `navyix-ai-credential:v2:<orgId>:<credentialId>`;
+  - **envelope v1 (written by commit 4be926e):** no prefix, the raw master key, associated data `navyix-ai-credential:v1:<orgId>:<credentialId>`. It is still read, so existing keys keep decrypting; it is never written again. A v1 record becomes v2 when an owner rotates it. There is no bulk re-encryption tool.
 - **What the database holds.** Only the nonce, ciphertext, tag and masked hint (`••••` plus the last 4 characters). No database role sees plaintext; only the API process holds the master key.
 - **Who can read key columns.** The runtime role holds no table privileges. The AI and lifecycle executors may read only non-key columns. Key columns are reachable only through `navyix_byok.execute` (`credential.secret`), and the SQL itself enforces when:
-  - **for a run:** the caller must name a run id. The function checks that the run is this actor's *pending* run in this organization and project, under an *active* approval whose `credential_id` is the requested credential, and that the actor still has project access. Calling code is not trusted for this.
+  - **for a run:** the caller must name a run id. The function checks that the run is this actor's *pending* run in this organization and project, under an *active* approval whose `credential_id` is the requested credential, whose `model` is the requested model and whose `provider` is the credential's provider (202611140014), and that the actor still has project access. Calling code is not trusted for this. The API also refuses (`APPROVAL_MISMATCH`) if the released record names another model.
   - **for a connection test:** owner or admin only, with no project.
   - A viewer, a member without such a run, another organization, or a completed or unknown run id gets nothing (live-tested).
 - **Where the key never appears:**
@@ -85,11 +87,11 @@ Facts were read from the official pages listed below on 2026-11-14. The unclear 
   - error messages (passed through `redact()`);
   - serialized provider objects (the key property is non-enumerable).
 - **Rotate, disable, enable, delete and default-model changes** are each audited. Delete erases the ciphertext and keeps the row as the audit anchor.
-- **Idempotency.** The request hash for create and rotate includes an HMAC of the submitted key under the master key, and never the key, its random nonce or an unkeyed hash. So:
+- **Idempotency.** The request hash for create and rotate includes an HMAC of the submitted key under the HMAC subkey, and never the key, its random nonce or an unkeyed hash. So:
   - a retried rotate with the same Idempotency-Key replays the stored receipt;
   - the same Idempotency-Key with a *different* key is refused as `CONFLICT`, so a new key is never silently dropped.
 
-  The stored hash cannot be used to test guesses without the master key.
+  The stored hash cannot be used to test guesses without the master key. Because the HMAC key changed in 202611140014, a create or rotate retried across that upgrade with the same Idempotency-Key gets `CONFLICT`; send it with a new Idempotency-Key.
 - **Master-key rotation needs a re-encryption tool, which is not built.** Changing `NAVYIX_AI_KEY_ENCRYPTION_KEY` makes stored keys undecryptable. Runs then fail with nothing sent to any provider, and owners must re-enter their keys with Rotate.
 
 ## SSRF controls
@@ -99,11 +101,12 @@ Facts were read from the official pages listed below on 2026-11-14. The unclear 
   - Azure accepts only `*.openai.azure.com` or `*.services.ai.azure.com`.
   - The host is refused if it resolves to a blocked address. The check uses `net.BlockList` on parsed bytes, with separate IPv4 and IPv6 lists. Blocked:
     - **IPv4:** 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24 and 224/3.
-    - **IPv6:** every form that embeds or translates IPv4 is refused outright: `::/96` (unspecified, loopback and IPv4-compatible such as `::127.0.0.1`), `::ffff:0:0/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`. Also `2001:db8::/32`, `100::/64`, `fc00::/7`, `fe80::/10`, `fec0::/10` and `ff00::/8`.
+    - **IPv6:** every form that embeds or translates IPv4 is refused outright: `::/96` (unspecified, loopback and IPv4-compatible such as `::127.0.0.1`), `::ffff:0:0/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`, Teredo `2001::/32`. Also `2001:db8::/32`, `3fff::/20` (documentation), `100::/64`, `fc00::/7`, `fe80::/10`, `fec0::/10` and `ff00::/8`.
 - **Local runtimes.** The origin must match the allowlist exactly. Paths, query strings and credentials in the URL are refused.
 - **DNS rebinding.** `resolvePinned` resolves the host once and validates the answer. `pinnedFetch` then connects to that exact address through `node:http`/`node:https` with a fixed `lookup`. Host and TLS SNI/certificate checks still use the hostname. A second, different DNS answer is never used.
 - **Requests.** Redirects are never followed. Request paths come only from the adapter. Bodies are sent with a fixed `Content-Length`.
 - **Streaming failures.** An abort or connection error while the response body streams becomes a classified `TIMEOUT` or `PROVIDER_UNAVAILABLE` error with status and latency metadata. A failed connection test therefore still returns a clean result and still writes a usage row.
+- **Test-connection deadline.** One 10-second deadline covers DNS resolution, the secret fetch and the provider call. If it expires before the call, the test returns `504 TIMEOUT`, nothing is sent and no usage row is written; after the call starts, a timeout is a recorded `TIMEOUT` result.
 - **Test-connection rate limit.** It is in memory and **per API process**: 20 per organization and 5 per credential per minute, then `429 RATE_LIMITED`. Several processes each have their own budget; a shared limiter is not built.
 
 ## Approvals and runs
@@ -117,7 +120,7 @@ Facts were read from the official pages listed below on 2026-11-14. The unclear 
   - It fetches and decrypts the key only after the approval and sources are authorised. The database releases the key only for that pending run.
   - The credential lookup, decrypt, DNS resolution and provider call all count against the one bounded run timeout (`NAVYIX_AI_TIMEOUT_MS`).
   - It calls the adapter once, with no retry and no fallback.
-  - It writes one usage row for every call that was actually made, success or failure, even if completing the run fails afterwards. A usage write that still fails is logged as `AI_USAGE_WRITE_FAILED` with the run id, never silently. No key, prompt or provider body is logged.
+  - It writes one usage row for every call that was actually made, success or failure, even if completing the run fails afterwards; that row's outcome is `completion_failed` (error `RUN_COMPLETE_FAILED` when the call itself succeeded). The database allows exactly one usage row per run (`usage_one_per_run`) and accepts a run's row only if it names the run's approved provider, model and credential. A usage write that still fails is logged as `AI_USAGE_WRITE_FAILED` with the run id, never silently. No key, prompt or provider body is logged.
 - **The existing paths still work.** The `fake-lab` and environment-key Anthropic paths are unchanged, and the evaluation set still passes 23/23.
 
 ## Logos

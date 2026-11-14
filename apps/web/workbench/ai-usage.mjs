@@ -4,10 +4,10 @@ import { kit } from './ui-kit.mjs';
 import { NavyixScreen } from './screen.mjs';
 import { providerLogo } from './ai-providers.mjs';
 const esc = kit.esc;
-const OUTCOME_TONE = { succeeded: 'good', rejected: 'warn', failed: 'bad', revoked: 'warn' };
+const OUTCOME_TONE = { succeeded: 'good', rejected: 'warn', failed: 'bad', revoked: 'warn', completion_failed: 'bad' };
 const PURPOSE = { gap_review: 'Gap review', assessment_explanation: 'Assessment explanation', connection_test: 'Connection test' };
 const FIELDS = ['occurredAt', 'projectName', 'actor', 'purpose', 'provider', 'model', 'credentialId', 'inputTokens', 'outputTokens', 'totalTokens', 'contextWindow',
-  'estimatedCost', 'currency', 'latencyMs', 'httpStatus', 'providerRequestId', 'finishReason', 'outcome', 'errorCode', 'errorMessage', 'runId'];
+  'estimatedCost', 'currency', 'latencyMs', 'httpStatus', 'providerRequestId', 'finishReason', 'outcome', 'errorCode', 'errorMessage', 'runId', 'valuesClamped'];
 const num = v => v == null ? '—' : Number(v).toLocaleString();
 const money = (v, c = 'USD') => v == null ? 'not priced' : `${Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} ${esc(c || 'USD')}`;
 const pick = ({ label, id, name, options, value, disabled = false }) => `<div class="field k-field"><label for="${id}">${label}</label><select class="k-input" id="${id}" name="${name}" ${disabled ? 'disabled' : ''}>${options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>`;
@@ -155,7 +155,7 @@ class NavyixAiUsage extends NavyixScreen {
       ${pick({ label: 'Model', id: 'f-model', name: 'model', options: [['', 'All models'], ...uniq('model').map(m => [m, m])], value: f.model })}
       ${pick({ label: 'Project', id: 'f-project', name: 'projectId', options: [['', 'All projects'], ...projects.map(([id, n]) => [id, n || id])], value: f.projectId })}
       ${pick({ label: 'User', id: 'f-user', name: 'user', options: [['', 'All users'], ...uniq('actor').map(u => [u, u])], value: f.user })}
-      ${pick({ label: 'Status', id: 'f-status', name: 'status', options: [['', 'All'], ['succeeded', 'Succeeded'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['revoked', 'Revoked']], value: f.status })}
+      ${pick({ label: 'Status', id: 'f-status', name: 'status', options: [['', 'All'], ['succeeded', 'Succeeded'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['revoked', 'Revoked'], ['completion_failed', 'Result not saved']], value: f.status })}
       <div class="screen-row">${kit.button({ label: 'Apply filters', variant: 'secondary', type: 'submit', icon: 'search' })}${kit.button({ label: 'Clear', variant: 'ghost', action: 'clear' })}</div></fieldset></form></section>`;
   }
   cards() {
