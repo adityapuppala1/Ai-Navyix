@@ -48,6 +48,8 @@ SHEETS = {
     'navyix-invitations': ('ui-kit.css', 'screen.css', 'invitations.css'),
     'navyix-members': ('ui-kit.css', 'screen.css', 'members.css'),
     'navyix-assistant': ('ui-kit.css', 'screen.css', 'assistant.css'),
+    'navyix-ai-providers': ('ui-kit.css', 'screen.css', 'ai-providers.css'),
+    'navyix-ai-usage': ('ui-kit.css', 'screen.css', 'ai-usage.css'),
     'navyix-organization-picker': ('ui-kit.css', 'organization-picker.css'),
 }
 ENSURE_CSS = r"""(sheets) => { const done = [];
@@ -122,6 +124,8 @@ POINTS = {
     'organization_workspace_browser': ['actual workspace client opens the selected organization', 'unhandled selection reports a recoverable error'],
     'organization_directory_browser': ['states selection is not a permission grant', 'empty membership state does not invent access'],
     'members_browser': ['usage is labelled as not a bill', 'removed member is shown as removed', 'cancelling the deletion request restores'],
+    'ai_providers_browser': ['provider grid shows logos and monograms', 'Azure form asks for endpoint', 'connection test shows HTTP status', 'a viewer sees no keys and no setup form'],
+    'ai_usage_browser': ['summary cards show calls', 'the calls table paginates', 'details drawer shows status code', 'price editor saves a per-model price', 'a viewer sees no usage'],
     'assistant_browser': ['run button is disabled without an approval', 'citations link to the records that were sent', 'viewer sees no approval form'],
 }
 

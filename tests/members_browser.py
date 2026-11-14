@@ -26,12 +26,12 @@ def main():
         page.on('pageerror', lambda e: errors.append(str(e))); page.set_default_timeout(5000)
         page.set_content('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#071320"><div style="color:#b0bdcd;padding:8px 24px;font:12px system-ui">Component test · synthetic members and usage · no real data</div></body></html>')
         page.add_script_tag(content='''
-        window.id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');window.counter=100;
+        window.id=n=>{let x=(n*2654435761+97)%2147483647;const h=()=>{x=(x*48271)%2147483647;return x.toString(16).padStart(8,'0')};const a=(0x4a1c0000+n).toString(16),b=h(),c=h(),d=h();h();return a+'-'+b.slice(0,4)+'-4'+b.slice(4,7)+'-'+'89ab'[parseInt(c[0],16)%4]+c.slice(1,4)+'-'+d+c.slice(4,8)};window.counter=100;
         crypto.randomUUID=()=>id(counter++);
         window.calls=[];window.receipts=new Map();window.mode='normal';window.lose=true;window.org=id(1);window.deletion=null;window.actorRole='OWNER';
         window.members=[
-          {userId:id(2),email:'owner@example.test',role:'OWNER',status:'active',revision:0,self:true,accountActive:true,erasure:null},
-          {userId:id(3),email:'viewer@example.test',role:'VIEWER',status:'active',revision:0,self:false,accountActive:true,erasure:null}];
+          {userId:id(2),email:'priya.raman@northwind.example',role:'OWNER',status:'active',revision:0,self:true,accountActive:true,erasure:null},
+          {userId:id(3),email:'daniel.brooks@northwind.example',role:'VIEWER',status:'active',revision:0,self:false,accountActive:true,erasure:null}];
         // Mirrors the server's flags; the real rules are enforced in SQL (lifecycle-live tests).
         const listed=()=>members.map(m=>{const owner=actorRole==='OWNER';return {...m,changeable:!m.self&&m.status!=='removed',
           transferable:owner&&!m.self&&m.role!=='OWNER'&&m.status==='active',restorable:owner&&m.status==='removed'&&!m.erasure,erasable:owner&&m.status==='removed'&&!m.erasure};});
@@ -71,7 +71,7 @@ def main():
         page.evaluate("()=>{window.app=document.createElement('navyix-members');document.body.append(app);}")
         inject_css(page, 'navyix-members', 'ui-kit.css', 'screen.css', 'members.css')
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('org'))
-        page.get_by_text('viewer@example.test', exact=True).wait_for()
+        page.get_by_text('daniel.brooks@northwind.example', exact=True).wait_for()
         check('own owner row is protected and offers no controls', page.get_by_text('Your membership · protected', exact=True).is_visible() and page.locator('[data-user="' + page.evaluate('id(2)') + '"]').count() == 0)
         check('usage shows enforced limits and states when no limit is enforced', page.locator('.usage-item', has_text='Projects').locator('strong').inner_text() == '3' and page.get_by_text('No enforced limit').count() >= 1 and page.locator('meter').count() == 4)
         check('usage is labelled as not a bill', page.get_by_text('Not a bill.', exact=False).is_visible())

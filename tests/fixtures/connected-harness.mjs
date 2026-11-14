@@ -14,7 +14,7 @@ if (process.env.NAVYIX_TEST_HARNESS !== '1' || process.env.NODE_ENV === 'product
   throw new Error('Set NAVYIX_TEST_HARNESS=1 in a non-production environment. Synthetic tests only.');
 }
 const root = new URL('../../', import.meta.url);
-const ORG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ORG_B = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const ORG_A = '7c1f3a52-9e0b-4d86-a4c1-2b8e5f60d913', ORG_B = '5a07c3f4-b1d9-4e62-a8f0-93d2e41b7c05';
 const organizations = new Map([[ORG_A, new Map()], [ORG_B, new Map()]]);
 const receipts = new Map(), revoked = new Set(), readOnly = new Set();
 const controlKey = randomBytes(24).toString('hex');

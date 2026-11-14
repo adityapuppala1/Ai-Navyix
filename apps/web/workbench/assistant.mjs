@@ -151,7 +151,7 @@ class NavyixAssistant extends NavyixScreen {
       <div class="checks"><span class="group-label">Source types</span>${Object.entries(SOURCE).map(([v, l]) => kit.checkbox({ label: l, name: 'sources', value: v, checked: v !== 'assessment' })).join('')}</div>
       ${this.bindingFields()}
       ${kit.field({ label: 'Provider retention policy you accept', name: 'retention', maxlength: 200, placeholder: 'e.g. Provider standard retention per our agreement', extra: 'id="retention"' })}
-      ${kit.button({ label: 'Approve sources', variant: 'primary', type: 'submit', icon: 'shield' })}</fieldset></form>`
+      ${kit.button({ label: 'Approve sources', variant: 'secondary', type: 'submit', icon: 'shield' })}</fieldset></form>`
       : '<p class="fine">Only organization owners can create or revoke approvals.</p>';
     return `<section class="screen-card" aria-labelledby="approvals-title"><div class="screen-head"><div><h2 id="approvals-title">Source approvals</h2><p>An approval names the project, purposes, source types, provider, model, region and retention policy. Runs re-check it every time.</p></div></div>${table}${form}</section>`;
   }
@@ -177,7 +177,7 @@ class NavyixAssistant extends NavyixScreen {
       ${pick({ label: 'Approval', id: 'approvalId', name: 'approvalId', options: active.length ? active.map(a => [a.id, `${a.sources.map(x => SOURCE[x]).join(', ')} · ${a.region}`]) : [['', 'No active approval for this purpose']], value: '' })}
       ${this.purpose === 'assessment_explanation' ? pick({ label: 'Saved assessment', id: 'assessmentId', name: 'assessmentId', options: assessments.length ? assessments : [['', 'No saved assessments']], value: '' }) : ''}
       ${kit.field({ label: 'Note for the reviewer (optional, untrusted)', name: 'note', textarea: true, rows: 2, maxlength: 500, required: false, extra: 'id="note"' })}
-      ${kit.button({ label: 'Run review', variant: 'primary', type: 'submit', icon: 'sparkles', disabled: !active.length })}</fieldset></form></section>`;
+</fieldset></form></section>`;
   }
   runsCard() {
     const c = this.client;
@@ -221,13 +221,13 @@ class NavyixAssistant extends NavyixScreen {
       ${o?.limitations ? `<p class="fine">Limitations stated by the draft: ${esc(o.limitations)}</p>` : ''}${this.prefillForm()}${this.sourcesPanel(run)}</section>`;
   }
   editForm(s) {
-    return `<form id="edit-form" class="edit-form"><fieldset ${this.busy ? 'disabled' : ''}><legend>Edit before recording</legend>${kit.field({ label: 'Title', name: 'title', value: s.proposedRequirement.title, maxlength: 160 })}${kit.field({ label: 'Acceptance', name: 'acceptance', value: s.proposedRequirement.acceptance, textarea: true, rows: 3, maxlength: 2000 })}<div class="screen-row">${kit.button({ label: 'Record edit', variant: 'primary', size: 'sm', type: 'submit' })}${kit.button({ label: 'Cancel', variant: 'ghost', size: 'sm', action: 'cancel-edit' })}</div></fieldset></form>`;
+    return `<form id="edit-form" class="edit-form"><fieldset ${this.busy ? 'disabled' : ''}><legend>Edit before recording</legend>${kit.field({ label: 'Title', name: 'title', value: s.proposedRequirement.title, maxlength: 160 })}${kit.field({ label: 'Acceptance', name: 'acceptance', value: s.proposedRequirement.acceptance, textarea: true, rows: 3, maxlength: 2000 })}<div class="screen-row">${kit.button({ label: 'Record edit', variant: 'secondary', size: 'sm', type: 'submit' })}${kit.button({ label: 'Cancel', variant: 'ghost', size: 'sm', action: 'cancel-edit' })}</div></fieldset></form>`;
   }
   prefillForm() {
     if (!this.prefill) return '';
     return `<form id="requirement-form" class="prefill"><fieldset ${this.busy ? 'disabled' : ''}><legend>New requirement (prefilled from ${esc(this.prefill.itemId)})</legend><p class="fine">Saving uses the normal workflow command with your own permissions. Nothing is saved until you choose Save requirement.</p>
       ${kit.field({ label: 'Title', name: 'title', value: this.prefill.title, maxlength: 160 })}${kit.field({ label: 'Acceptance criteria', name: 'acceptance', value: this.prefill.acceptance, textarea: true, rows: 3, maxlength: 2000 })}
-      <div class="screen-row">${kit.button({ label: 'Save requirement', variant: 'primary', size: 'sm', type: 'submit' })}${kit.button({ label: 'Discard', variant: 'ghost', size: 'sm', action: 'discard-prefill' })}</div></fieldset></form>`;
+      <div class="screen-row">${kit.button({ label: 'Save requirement', variant: 'secondary', size: 'sm', type: 'submit' })}${kit.button({ label: 'Discard', variant: 'ghost', size: 'sm', action: 'discard-prefill' })}</div></fieldset></form>`;
   }
   render() {
     const c = this.client, disabled = this.busy || Boolean(c.pending);
@@ -244,7 +244,7 @@ class NavyixAssistant extends NavyixScreen {
     if (c.project) body += `${this.approvalsCard()}<div class="screen-grid">${this.runCard()}${this.runsCard()}</div>${this.runDetail()}`;
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to use AI drafts', 'You need membership in an organization and access to a project.');
-    this.paint(`${this.hero('WORKSPACE / AI DRAFTS', 'Approved-source AI drafts', 'Gap reviews and assessment explanations built only from records an owner approved. Every result is a draft for a person to accept, edit or reject.', 'never applied automatically.')}${kit.alert({ tone: 'info', role: 'note', body: esc(DRAFT_LABEL) })}${failure}${retry}${body}`);
+    this.paint(`${this.hero('WORKSPACE / AI DRAFTS', 'Approved-source AI drafts.', 'Gap reviews and assessment explanations built only from records an owner approved. Every result is a draft for a person to accept, edit or reject.', 'Never applied automatically.', c.project ? kit.button({ label: 'Run review', variant: 'primary', type: 'submit', icon: 'sparkles', disabled: disabled || c.projectRole === 'VIEWER' || !c.approvals.some(a => a.state === 'active' && a.purposes.includes(this.purpose)), extra: 'form="run-form"' }) : '')}${kit.alert({ tone: 'info', role: 'note', body: esc(DRAFT_LABEL) })}${failure}${retry}${body}`);
   }
 }
 if (!customElements.get('navyix-assistant')) customElements.define('navyix-assistant', NavyixAssistant);

@@ -18,8 +18,8 @@ sources = [bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mj
 fixture = r'''
 window.calls=[];window.mode='success';window.delay=false;window.__channels=[];
 window.BroadcastChannel=class {constructor(name){this.name=name;window.__channels.push(this)} close(){} postMessage(){}};
-const ORG='11111111-1111-4111-8111-111111111111', P='22222222-2222-4222-8222-222222222222';
-const build={id:'BLD-001',label:'Customer portal · candidate 04',commitSha:'a'.repeat(40),artifactDigest:'sha256:'+'b'.repeat(64),environment:'staging'};
+const ORG='0d4f8a26-c317-4e59-b0a2-6f1e93d8c457', P='9b3c5e81-7d04-4a6f-81c9-e52a0f4d7b36';
+const build={id:'BLD-001',label:'Customer portal · candidate 04',commitSha:'9f2c4e7a1b3d58606e0f7c2a4b91d3e85f6a0c17',artifactDigest:'sha256:'+'3b7e91c40d6a85f2e1b09c4d7a63f85e20c9d1a47b6e3f08a5c2d9e17b406f83',environment:'staging'};
 window.fetch=async(path,options={})=>{
  window.calls.push({path,method:options.method||'GET',headers:options.headers});
  if(path.endsWith('/session'))return Response.json({authenticated:true,csrfToken:'synthetic',expiresAt:new Date(Date.now()+300000).toISOString()});
@@ -30,7 +30,7 @@ window.fetch=async(path,options={})=>{
   if(window.mode==='ratelimit')return Response.json({error:{code:'GITHUB_BACKOFF',message:'GitHub rate limit reached. Wait before explicitly retrying.'}},{status:429});
   const skipped=window.mode==='skipped',name=window.mode==='markup'?'<img src=x onerror="window.__xss=true">':'Integration tests';
   return Response.json({schemaVersion:1,kind:'github-run-observation',orgId:ORG,projectId:P,projectRevision:3,target:{...build,buildId:build.id},
-   source:{id:+q.get('runId'),attempt:+q.get('attempt'),commitSha:window.mode==='mismatch'?'c'.repeat(40):build.commitSha,repository:'Example/Customer-Portal',repositoryId:10,url:`https://github.com/Example/Customer-Portal/actions/runs/${q.get('runId')}/attempts/${q.get('attempt')}`},
+   source:{id:+q.get('runId'),attempt:+q.get('attempt'),commitSha:window.mode==='mismatch'?'c41d7e9a05b2386fd1e04a7c93b8f62e1a5d0b94':build.commitSha,repository:'Example/Customer-Portal',repositoryId:10,url:`https://github.com/Example/Customer-Portal/actions/runs/${q.get('runId')}/attempts/${q.get('attempt')}`},
    collectedAt:new Date().toISOString(),summary:skipped?'Insufficient evidence':'Reported success',contentSha256:'c'.repeat(64),artifactVerified:false,testCoverageVerified:false,readinessEffect:'none',
    criteria:[{name:'Application build',state:'Reported success',reason:'GitHub reports successful job completion; artifact identity remains unverified.'},{name,state:skipped?'Skipped':'Reported success',reason:skipped?'Skipped is not an observed successful execution.':'Job status is metadata, not proof of test-case coverage.'}],jobs:[],
    limitations:['Job metadata only; no test reports, source code, logs or artifact bytes were downloaded.','The recorded artifact digest and environment are local context, not attested by this workflow metadata.','This is a point-in-time API observation, not a release approval, signed attestation or durable audit record.']});
@@ -52,7 +52,7 @@ with sync_playwright() as p:
     page.set_content('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body><navyix-evidence-workbench></navyix-evidence-workbench></body></html>')
     page.add_script_tag(content=fixture+'\n'+'\n'.join(sources),type='module')
     page.get_by_role('button',name='Connect organization').wait_for()
-    page.get_by_label('Organization ID',exact=True).fill('11111111-1111-4111-8111-111111111111')
+    page.get_by_label('Organization ID',exact=True).fill('0d4f8a26-c317-4e59-b0a2-6f1e93d8c457')
     page.get_by_role('button',name='Connect organization').click()
     page.get_by_label('Run ID',exact=True).wait_for()
     check('authorized project and recorded build loaded',page.get_by_label('Recorded build',exact=True).input_value()=='BLD-001')

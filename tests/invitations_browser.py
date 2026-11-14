@@ -21,10 +21,10 @@ def main():
         page.on('pageerror',lambda e:errors.append(str(e)));page.set_default_timeout(5000)
         page.set_content('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#071320"><div style="color:#b0bdcd;padding:8px 24px;font:12px system-ui">Component test · synthetic identities and invitations · no email sent</div></body></html>')
         page.add_script_tag(content='''
-        window.id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');window.counter=100;
+        window.id=n=>{let x=(n*2654435761+97)%2147483647;const h=()=>{x=(x*48271)%2147483647;return x.toString(16).padStart(8,'0')};const a=(0x4a1c0000+n).toString(16),b=h(),c=h(),d=h();h();return a+'-'+b.slice(0,4)+'-4'+b.slice(4,7)+'-'+'89ab'[parseInt(c[0],16)%4]+c.slice(1,4)+'-'+d+c.slice(4,8)};window.counter=100;
         crypto.randomUUID=()=>id(counter++);
         window.calls=[];window.receipts=new Map();window.rows=[];window.mode='normal';window.lose=true;
-        window.code='nvi1.'+'A'.repeat(43);window.org=id(1);window.inv=id(2);
+        window.code='nvi1.Qk7vR2xLw9TnZpA4mYc8HdUe1GfJsB6oXiV3NtKr0Wa';window.org=id(1);window.inv=id(2);
         window.fetch=async(path,init={})=>{
           calls.push({path,method:init.method||'GET',body:init.body,key:init.headers?.['idempotency-key']});
           if(path.endsWith('/session'))return Response.json({authenticated:true,csrfToken:'synthetic-csrf',expiresAt:new Date(Date.now()+3600000).toISOString()});
@@ -51,7 +51,7 @@ def main():
         page.get_by_label('Recipient email').wait_for()
         check('only non-admin invitation roles appear',page.locator('#role option').evaluate_all('(rows)=>rows.map(x=>x.value)').count('OWNER')==0)
         check('the identity-verification and separate-project-access boundary is visible',page.get_by_text('Membership is not project access.',exact=True).is_visible())
-        page.get_by_label('Recipient email').fill('collaborator@example.test')
+        page.get_by_label('Recipient email').fill('jonas.lindqvist@northwind.example')
         page.get_by_label('Organization role').select_option('REVIEWER')
         page.get_by_role('button',name='Create invitation →').click()
         page.get_by_role('button',name='Retry original request').wait_for()

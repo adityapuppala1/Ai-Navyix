@@ -30,7 +30,7 @@ def main():
         page.on('pageerror', lambda e: errors.append(str(e))); page.set_default_timeout(5000)
         page.set_content('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI providers</title></head><body style="margin:0;background:#071320"></body></html>')
         page.add_script_tag(content='''
-        window.id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');window.counter=100;crypto.randomUUID=()=>id(counter++);
+        window.id=n=>{let x=(n*2654435761+97)%2147483647;const h=()=>{x=(x*48271)%2147483647;return x.toString(16).padStart(8,'0')};const a=(0x4a1c0000+n).toString(16),b=h(),c=h(),d=h();h();return a+'-'+b.slice(0,4)+'-4'+b.slice(4,7)+'-'+'89ab'[parseInt(c[0],16)%4]+c.slice(1,4)+'-'+d+c.slice(4,8)};window.counter=100;crypto.randomUUID=()=>id(counter++);
         window.calls=[];window.org=id(1);window.role='OWNER';window.creds=[];window.testOk=true;window.keysEnabled=true;
         const providers=[
           {id:'anthropic',name:'Anthropic',local:false,auth:'x-api-key header',docs:'https://platform.claude.com/docs/en/api/messages',fields:['apiKey'],defaultModel:'claude-opus-5-5',pricedModels:['claude-opus-5-5']},
@@ -46,7 +46,7 @@ def main():
             keysHint:keysEnabled?null:'Organization provider keys are off. Set NAVYIX_AI_KEY_ENCRYPTION_KEY on the API server.',localEndpointsHint:'Local runtimes are off. Set NAVYIX_AI_LOCAL_ENDPOINTS on the API server.'});
           if(path.endsWith('/ai/credentials')&&method==='GET'){if(role==='VIEWER')return Response.json({error:{code:'ROLE_FORBIDDEN',message:'Only organization owners and admins can manage AI providers.'}},{status:403});
             return Response.json({orgId:org,actorRole:role,credentials:creds});}
-          if(path.endsWith('/ai/credentials')&&method==='POST'){const c={id:id(40+creds.length),provider:body.provider,label:body.label,settings:body.settings,keyHint:body.apiKey?'••••'+body.apiKey.slice(-4):null,hasKey:Boolean(body.apiKey),state:'active',createdAt:new Date().toISOString(),rotatedAt:null,createdBy:'owner@example.test'};
+          if(path.endsWith('/ai/credentials')&&method==='POST'){const c={id:id(40+creds.length),provider:body.provider,label:body.label,settings:body.settings,keyHint:body.apiKey?'••••'+body.apiKey.slice(-4):null,hasKey:Boolean(body.apiKey),state:'active',createdAt:new Date().toISOString(),rotatedAt:null,createdBy:'priya.raman@northwind.example'};
             creds.unshift(c);return Response.json({credentialId:c.id,provider:c.provider,label:c.label,state:'active',keyHint:c.keyHint,requestId:key},{status:201});}
           const m=/credentials\\/([^/]+)\\/(rotate|disable|enable|delete|test|model)$/.exec(path);
           if(m){const c=creds.find(x=>x.id===m[1]);

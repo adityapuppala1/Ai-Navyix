@@ -18,9 +18,9 @@ class NavyixInvitations extends NavyixScreen {
       get empty() { return kit.emptyState({ ic: 'user', title: 'No invitation records yet', description: 'Select an organization to view its history, or create the first invitation.' }); },
       columns: [
         { key: 'email', label: 'Recipient', sortable: true, render: row => `<strong class="wrap">${esc(row.email)}</strong>` },
-        { key: 'role', label: 'Role', sortable: true, render: row => esc(row.role) },
+        { key: 'role', label: 'Role', sortable: true, render: row => esc(kit.humanize(row.role)) },
         { key: 'expiresAt', label: 'Expires', sortable: true, render: row => esc(fmt(row.expiresAt)) },
-        { key: 'status', label: 'Status', sortable: true, render: row => kit.badge(row.status, { pending: 'warn', accepted: 'good', revoked: 'bad' }[row.status] || 'neutral') },
+        { key: 'status', label: 'Status', sortable: true, render: row => kit.badge(kit.humanize(row.status), { pending: 'warn', accepted: 'good', revoked: 'bad' }[row.status] || 'neutral') },
         { key: 'actions', label: 'Action', render: row => row.status === 'pending' ? kit.button({ label: 'Revoke', variant: 'danger', size: 'sm', action: 'revoke', extra: `data-id="${esc(row.id)}"`, disabled: this.busy || Boolean(this.client.pending) }) : '<span class="muted">—</span>' }
       ]
     });
@@ -164,8 +164,8 @@ class NavyixInvitations extends NavyixScreen {
       ${this.moreOrganizations ? '<p class="fine">Only the first organization-directory page is available in this pilot screen.</p>' : ''}${this.orgs.length ? '' : '<p class="fine">No administrable organizations on this page. You can still accept an invitation below.</p>'}
       <form id="invite-form"><fieldset ${disabled || !canInvite ? 'disabled' : ''}>${kit.field({ label: 'Recipient email', name: 'email', type: 'email', value: this.draft.email, maxlength: 254, placeholder: 'colleague@company.com', extra: 'id="email"' })}
       <div class="pair">${pick({ label: 'Organization role', name: 'role', id: 'role', options: roleOptions, value: this.draft.role })}${pick({ label: 'Expires after', name: 'hours', id: 'hours', options: hourOptions, value: this.draft.hours })}</div>
-      ${kit.button({ label: 'Create invitation →', variant: 'primary', type: 'submit' })}</fieldset></form><p class="fine">No automatic email. Codes are single-use and must be shared privately.</p>${issued}</section>`;
-    const preview = p ? `<div class="preview k-reveal"><h3>${esc(p.organizationName)}</h3>${kit.badge(p.role, 'info')}<p>Expires ${esc(fmt(p.expiresAt))}</p><p>${p.alreadyMember ? 'You already have membership. Your existing role will not be changed.' : 'This adds organization membership only. Ask an administrator for project access.'}</p><div class="screen-row">${kit.button({ label: 'Cancel', variant: 'ghost', action: 'cancel-preview', disabled })}${kit.button({ label: 'Accept invitation', variant: 'primary', icon: 'check', action: 'accept', disabled })}</div></div>` : `<form id="code-form"><fieldset ${disabled ? 'disabled' : ''}>${kit.field({ label: 'Invitation code', name: 'code', textarea: true, rows: 3, maxlength: 48, placeholder: 'nvi1.…', extra: 'id="code" spellcheck="false" autocomplete="off"' })}${kit.button({ label: 'Verify and review →', variant: 'primary', type: 'submit' })}</fieldset></form>`;
+      </fieldset></form><p class="fine">No automatic email. Codes are single-use and must be shared privately.</p>${issued}</section>`;
+    const preview = p ? `<div class="preview k-reveal"><h3>${esc(p.organizationName)}</h3>${kit.badge(kit.humanize(p.role), 'info')}<p>Expires ${esc(fmt(p.expiresAt))}</p><p>${p.alreadyMember ? 'You already have membership. Your existing role will not be changed.' : 'This adds organization membership only. Ask an administrator for project access.'}</p><div class="screen-row">${kit.button({ label: 'Cancel', variant: 'ghost', action: 'cancel-preview', disabled })}${kit.button({ label: 'Accept invitation', variant: 'primary', icon: 'check', action: 'accept', disabled })}</div></div>` : `<form id="code-form"><fieldset ${disabled ? 'disabled' : ''}>${kit.field({ label: 'Invitation code', name: 'code', textarea: true, rows: 3, maxlength: 48, placeholder: 'nvi1.…', extra: 'id="code" spellcheck="false" autocomplete="off"' })}${kit.button({ label: 'Verify and review →', variant: 'secondary', type: 'submit' })}</fieldset></form>`;
     const accept = `<section class="screen-card"><div class="table-head"><span class="step">02</span><div><h2>A clear invitation. Your choice.</h2><p class="lead">Your identity provider must verify the exact invited email. Possessing the code alone does not grant access.</p></div></div>
       ${preview}<div class="trust"><strong>Membership is not project access.</strong><p>Invitations cannot assign owner/admin roles, restore suspended access, or approve a release.</p></div></section>`;
     const refresh = this.client.orgId ? kit.button({ label: 'Refresh', variant: 'ghost', size: 'sm', icon: 'refresh', action: 'refresh', disabled, loading: this.busy }) : '';
@@ -174,7 +174,7 @@ class NavyixInvitations extends NavyixScreen {
     let body = `<div class="screen-grid">${invite}${accept}</div>${history}`;
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to continue', 'Use the account matching your invitation. After sign-in, return to Invitations from the workspace.', 'Sign in securely →');
-    this.paint(`${this.hero('WORKSPACE / PEOPLE', 'Bring the right people', 'Invite collaborators with a defined role. Confirm identity before membership. Keep project access separate.', 'into the right workspace.')}${failure}${retry}${body}`);
+    this.paint(`${this.hero('WORKSPACE / PEOPLE', 'Bring the right people.', 'Invite collaborators with a defined role. Confirm identity before membership. Keep project access separate.', 'Into the right workspace.', p ? '' : kit.button({ label: 'Create invitation →', variant: 'primary', type: 'submit', disabled: disabled || !canInvite, extra: 'form="invite-form"' }))}${failure}${retry}${body}`);
   }
 }
 if (!customElements.get('navyix-invitations')) customElements.define('navyix-invitations', NavyixInvitations);

@@ -15,9 +15,9 @@ out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
 parts=[bundle(['apps/web/workbench/ui-kit.mjs','apps/web/workbench/screen.mjs','packages/browser-session/src/client.mjs','packages/browser-session/src/journal-client.mjs','apps/web/workbench/journal.mjs'])]
 fixture=r'''
 if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}});
-const org='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',project='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const org='7c1f3a52-9e0b-4d86-a4c1-2b8e5f60d913',project='3e9a41d7-05c2-4b18-9f3e-c7a1d86b2e40',id='b82d6e19-4f73-4a0c-8d25-1e9f7c3a5b68';
 window.__lab={posts:[],record:null,failAfterCommit:true,deny:false,revision:2};
-const projectData=()=>({id:project,name:'Customer Portal · synthetic test',revision:__lab.revision,environment:'staging',builds:[{id:'BLD-001',label:'Portal 0.4.2',commitSha:'a'.repeat(40),artifactDigest:'sha256:'+'b'.repeat(64),environment:'staging'}]});
+const projectData=()=>({id:project,name:'Northwind Customer Portal',revision:__lab.revision,environment:'staging',builds:[{id:'BLD-001',label:'Portal 0.4.2',commitSha:'9f2c4e7a1b3d58606e0f7c2a4b91d3e85f6a0c17',artifactDigest:'sha256:'+'3b7e91c40d6a85f2e1b09c4d7a63f85e20c9d1a47b6e3f08a5c2d9e17b406f83',environment:'staging'}]});
 window.fetch=async(path,init={})=>{
  if(path.endsWith('/session'))return Response.json({authenticated:true,csrfToken:'synthetic-session',expiresAt:new Date(Date.now()+600000).toISOString()});
  if(path.endsWith('/logout'))return Response.json({signedOut:true});
@@ -30,8 +30,8 @@ window.fetch=async(path,init={})=>{
  }
  if(path.includes('github-observations?'))return Response.json({orgId:org,projectId:project,next:null,observations:__lab.record?[{...__lab.record,target:__lab.record.observation.target,source:__lab.record.observation.source,summary:__lab.record.observation.summary,readinessEffect:'none'}]:[]});
  if(path.endsWith('/github-observations/'+id))return Response.json({...__lab.record,currentProjectRevision:__lab.revision,matchesCurrentRevision:__lab.revision===2});
- if(path.includes('readiness?'))return Response.json({projectId:project,projectRevision:__lab.revision,stage:new URL(path,'https://test.invalid').searchParams.get('stage'),environment:'staging',buildId:'BLD-001',artifactDigest:'sha256:'+'b'.repeat(64),criteria:[],status:'Insufficient evidence'});
- if(path.includes('/projects?'))return Response.json({projects:[{id:project,name:'Customer Portal · synthetic test'}],next:null});
+ if(path.includes('readiness?'))return Response.json({projectId:project,projectRevision:__lab.revision,stage:new URL(path,'https://test.invalid').searchParams.get('stage'),environment:'staging',buildId:'BLD-001',artifactDigest:'sha256:'+'3b7e91c40d6a85f2e1b09c4d7a63f85e20c9d1a47b6e3f08a5c2d9e17b406f83',criteria:[],status:'Insufficient evidence'});
+ if(path.includes('/projects?'))return Response.json({projects:[{id:project,name:'Northwind Customer Portal'}],next:null});
  return Response.json(projectData());
 };
 '''
@@ -46,7 +46,7 @@ with sync_playwright() as p:
     page.set_content('<html><head><title>Navyix synthetic journal component test</title></head><body style="margin:0"><navyix-evidence-history></navyix-evidence-history></body></html>')
     page.add_script_tag(content=fixture+'\n'+'\n'.join(parts))
     host=page.locator('navyix-evidence-history')
-    host.get_by_label('Organization ID',exact=True).fill('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+    host.get_by_label('Organization ID',exact=True).fill('7c1f3a52-9e0b-4d86-a4c1-2b8e5f60d913')
     host.get_by_role('button',name='Connect organization',exact=True).click()
     expect(host.get_by_text('No saved observations',exact=True)).to_be_visible();passed('authorized project opens with empty history')
     expect(host.get_by_text('Observation ≠ approval.')).to_be_visible();passed('metadata/proof distinction remains visible')

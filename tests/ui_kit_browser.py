@@ -28,7 +28,7 @@ with sync_playwright() as pw:
     page.evaluate("ui.toast({title:'Boom',kind:'bad',duration:0})"); expect(page.locator('.k-toast[role=alert]')).to_have_count(1); page.locator('[data-k-toast-close]').click(); expect(page.locator('.k-toast')).to_have_count(0); ok('error toast uses role=alert and closes')
     # confirm dialog
     page.locator('#open').focus()
-    page.evaluate("void (window.res=ui.confirm({title:'Delete?',description:'x',destructive:true,confirmLabel:'Delete'}))")
+    page.evaluate("void (window.res=ui.confirm({title:'Delete project?',description:'Northwind Customer Portal and its 14 saved records will be removed from this browser.',destructive:true,confirmLabel:'Delete'}))")
     expect(page.get_by_role('alertdialog')).to_be_visible()
     assert page.evaluate("s.activeElement.textContent.trim()") == 'Cancel'; ok('alert dialog focuses the safe action'); a11y.scan_once(page, 'ui-kit: alert dialog open', 'ui_kit_browser')
     page.keyboard.press('Escape'); expect(page.get_by_role('alertdialog')).to_have_count(0)

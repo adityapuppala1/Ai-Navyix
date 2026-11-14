@@ -1,22 +1,22 @@
 /* Organization picker (shadow DOM of <navyix-organization-picker>). Tokens come from ui-kit.css; theme via host[data-theme]. */
 :host{display:block;font:inherit;color:inherit}
-.picker{color:var(--k-text);font:14px/1.55 var(--k-font);background:transparent}
+.picker{color:var(--k-text);font:var(--k-fs-body)/1.55 var(--k-font);background:transparent}
 .picker *,.picker *::before,.picker *::after{box-sizing:border-box}
-h2{font:600 1.15rem/1.4 var(--k-display);margin:16px 0 6px;outline:none}
+h2{font:var(--k-fw-semi) var(--k-fs-section)/1.4 var(--k-display);margin:var(--k-space-4) 0 var(--k-space-2);outline:none}
 h2:focus-visible{outline:2px solid var(--k-accent);outline-offset:4px;border-radius:4px}
-.lead{color:var(--k-muted);margin:0 0 16px}
+.lead{color:var(--k-muted);margin:0 0 var(--k-space-4)}
 .muted{color:var(--k-muted)}
-.list{display:grid;gap:10px;margin-top:6px}
-.choose{display:flex;gap:12px;align-items:center;width:100%;min-width:0;min-height:52px;padding:10px 14px;text-align:left;font:inherit;color:var(--k-text);background:var(--k-surface-2);border:1px solid var(--k-line);border-radius:var(--k-radius);cursor:pointer;transition:border-color .16s var(--k-ease),transform .16s var(--k-ease),background .16s}
+.list{display:grid;gap:var(--k-space-3);margin-top:var(--k-space-2)}
+.choose{display:flex;gap:var(--k-space-3);align-items:center;width:100%;min-width:0;min-height:52px;padding:var(--k-space-3) var(--k-space-4);text-align:left;font:inherit;color:var(--k-text);background:var(--k-surface-2);border:1px solid var(--k-line);border-radius:var(--k-radius);cursor:pointer;transition:border-color var(--k-dur) var(--k-ease),transform var(--k-dur) var(--k-ease),background var(--k-dur)}
 .choose:hover:not(:disabled){border-color:var(--k-accent);background:var(--k-surface-3);transform:translateY(-1px)}
 .choose:focus-visible{outline:2px solid var(--k-accent);outline-offset:3px}
 .choose:disabled{cursor:wait;opacity:.6}
-.name{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
-.role{flex:none;font:700 11px var(--k-font);letter-spacing:.08em;color:var(--k-accent)}
-.foot{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.small{font-size:12px;color:var(--k-muted);margin:14px 0 0}
-.filter{margin:10px 0 6px}
-.skeletons{display:grid;gap:10px;margin:10px 0}
-.k-alert{margin:0 0 14px;overflow-wrap:anywhere}
+.name{flex:1;min-width:0;font-weight:var(--k-fw-semi);overflow-wrap:anywhere}
+.role{flex:none;font:var(--k-fw-semi) var(--k-fs-meta) var(--k-font);color:var(--k-accent)}
+.foot{display:flex;flex-wrap:wrap;gap:var(--k-space-3);margin-top:var(--k-space-4)}
+.small{font-size:var(--k-fs-meta);color:var(--k-muted);margin:var(--k-space-4) 0 0}
+.filter{margin:var(--k-space-3) 0 var(--k-space-2)}
+.skeletons{display:grid;gap:var(--k-space-3);margin:var(--k-space-3) 0}
+.k-alert{margin:0 0 var(--k-space-4);overflow-wrap:anywhere}
 @media(max-width:420px){.choose{flex-wrap:wrap}.role{width:100%}}
 @media(prefers-reduced-motion:reduce){.choose{transition:none}.choose:hover:not(:disabled){transform:none}}

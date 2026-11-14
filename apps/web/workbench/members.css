@@ -1,17 +1,17 @@
 /* Members & data. Frame and tokens: screen.css, ui-kit.css. */
 .screen-card fieldset{border:0;margin:0;padding:0;min-width:0}
 .screen-card fieldset:disabled{opacity:.7}
-.identity{display:flex;gap:10px;align-items:center;min-width:0}
-.identity small,.k-table small{display:block;color:var(--k-muted);font-size:12px}
+.identity{display:flex;gap:var(--k-space-3);align-items:center;min-width:0}
+.identity small,.k-table small{display:block;color:var(--k-muted);font-size:var(--k-fs-meta)}
 .wrap{overflow-wrap:anywhere}
-.usage{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin:0}
-.usage-item{border:1px solid var(--k-line);border-radius:var(--k-radius);padding:12px 14px;background:var(--k-bg-soft)}
-.usage-item dt{color:var(--k-muted);font-size:13px}
-.usage-item dd{margin:6px 0 0}
-.usage-item strong{font:600 22px var(--k-display);margin-right:6px}
-.usage-item small{color:var(--k-muted);font-size:12px}
-.usage-item meter{display:block;width:100%;margin-top:6px}
-.danger-zone{margin-top:18px;padding-top:16px;border-top:1px solid var(--k-line)}
-.danger-zone h3{margin:0 0 6px;font:600 15px var(--k-display)}
-.member-actions{gap:8px}
-.member-actions + small{display:block;margin-top:4px}
+.usage{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:var(--k-space-3);margin:0}
+.usage-item{border:1px solid var(--k-line);border-radius:var(--k-radius);padding:var(--k-space-3) var(--k-space-4);background:var(--k-bg-soft)}
+.usage-item dt{color:var(--k-muted);font-size:var(--k-fs-small)}
+.usage-item dd{margin:var(--k-space-2) 0 0}
+.usage-item strong{font:var(--k-fw-semi) var(--k-fs-section) var(--k-display);margin-right:var(--k-space-2)}
+.usage-item small{color:var(--k-muted);font-size:var(--k-fs-meta)}
+.usage-item meter{display:block;width:100%;margin-top:var(--k-space-2)}
+.danger-zone{margin-top:var(--k-space-4);padding-top:var(--k-space-4);border-top:1px solid var(--k-line)}
+.danger-zone h3{margin:0 0 var(--k-space-2);font:var(--k-fw-semi) var(--k-fs-sub) var(--k-display)}
+.member-actions{gap:var(--k-space-2)}
+.member-actions + small{display:block;margin-top:var(--k-space-1)}

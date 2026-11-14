@@ -36,14 +36,14 @@ def main():
         page.add_script_tag(content=bundle(['apps/web/workbench/ui-kit.mjs','packages/browser-session/src/organization-client.mjs','apps/web/workbench/organization-picker.mjs']))
         inject_css(page, 'navyix-organization-picker', 'ui-kit.css', 'organization-picker.css')
         page.evaluate('''() => {
-          window.id = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
+          window.id=n=>{let x=(n*2654435761+97)%2147483647;const h=()=>{x=(x*48271)%2147483647;return x.toString(16).padStart(8,'0')};const a=(0x4a1c0000+n).toString(16),b=h(),c=h(),d=h();h();return a+'-'+b.slice(0,4)+'-4'+b.slice(4,7)+'-'+'89ab'[parseInt(c[0],16)%4]+c.slice(1,4)+'-'+d+c.slice(4,8)};
           window.rows=[{id:id(1),name:'Navyix Engineering',role:'OWNER'},{id:id(2),name:'Orbit Quality Lab',role:'REVIEWER'}];
           window.value={organizations:rows,next:null}; window.calls=[]; window.selected=[];
           window.workspace={authenticated:true,generation:1,pending:null,request:async path=>{calls.push(path);return value;}};
           window.picker=document.querySelector('navyix-organization-picker');
           picker.addEventListener('navyix-organization-selected',e=>{e.preventDefault();selected.push(e.detail.orgId);});picker.configure(workspace);
         }''')
-        page.get_by_role('button',name='Navyix Engineering OWNER').wait_for()
+        page.get_by_role('button',name='Navyix Engineering Owner').wait_for()
         check('renders two authorized synthetic organizations', page.locator('navyix-organization-picker button.choose').count()==2)
         check('does not require manual organization UUID', page.locator('input[name="orgId"]').count()==0)
         check('states selection is not a permission grant', page.get_by_text('Selecting an organization does not change membership or project permissions.').is_visible())
@@ -52,7 +52,7 @@ def main():
             page.set_viewport_size({'width':width,'height':1000})
             check('no page overflow at '+str(width), page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
             if width==390: page.screenshot(path=str(out/'organization-directory-mobile.png'),full_page=True)
-        page.get_by_role('button',name='Orbit Quality Lab REVIEWER').focus()
+        page.get_by_role('button',name='Orbit Quality Lab Reviewer').focus()
         page.keyboard.press('Enter')
         check('keyboard selection emits only organization ID',page.evaluate('selected.length===1 && selected[0]===id(2)'))
         check('selection prevents repeated clicks while connecting',page.locator('button.choose:disabled').count()==2)
@@ -69,7 +69,7 @@ def main():
         page.evaluate("delete picker.dataset.theme;picker.render()")
         page.evaluate('value={organizations:[{id:id(21),name:"Last workspace",role:"VIEWER"}],next:null}')
         page.get_by_role('button',name='Next page →').click()
-        page.get_by_role('button',name='Last workspace VIEWER').wait_for()
+        page.get_by_role('button',name='Last workspace Viewer').wait_for()
         check('pagination forwards only returned cursor',page.evaluate('calls.at(-1).endsWith("after="+id(20))'))
         page.evaluate('() => { workspace.request=async()=>{throw Object.assign(new Error("Access unavailable"),{status:404});}; }')
         page.get_by_role('button',name='Refresh organizations').click()
@@ -87,7 +87,7 @@ def main():
         page.wait_for_timeout(50)
         check('late session response does not reveal old names',page.locator('button.choose').count()==0)
         page.evaluate('''()=>{workspace.authenticated=true;workspace.request=()=>new Promise(r=>window.resolveOld=r);picker.configure(workspace);workspace.request=async()=>({organizations:[{id:id(3),name:'Current workspace',role:'VIEWER'}],next:null});picker.configure(workspace);resolveOld({organizations:rows,next:null});}''')
-        page.get_by_role('button',name='Current workspace VIEWER').wait_for()
+        page.get_by_role('button',name='Current workspace Viewer').wait_for()
         check('reconfiguration suppresses older response',page.locator('button.choose').count()==1)
         check('no uncaught browser errors',not errors)
         browser.close()

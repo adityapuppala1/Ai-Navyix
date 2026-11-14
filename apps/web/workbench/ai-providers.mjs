@@ -171,7 +171,7 @@ class NavyixAiProviders extends NavyixScreen {
     else if (this.credentials) body += `${this.list()}${this.grid()}${this.setupForm()}`;
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to manage AI providers', 'Organization owners and admins can add provider keys.');
-    this.paint(`${this.hero('WORKSPACE / AI PROVIDERS', 'Bring your own AI provider', 'Connect your organization’s own key for a major provider, or a local runtime the operator allowed. Keys are encrypted and never shown again.', 'approval still required.')}${failure}${body}`);
+    this.paint(`${this.hero('WORKSPACE / AI PROVIDERS', 'Bring your own AI provider.', 'Connect your organization’s own key for a major provider, or a local runtime the operator allowed. Keys are encrypted and never shown again.', 'Approval is still required.')}${failure}${body}`);
   }
 }
 if (!customElements.get('navyix-ai-providers')) customElements.define('navyix-ai-providers', NavyixAiProviders);

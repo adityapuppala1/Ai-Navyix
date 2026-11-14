@@ -1,10 +1,10 @@
 /* Project team screen. Frame and tokens: screen.css, ui-kit.css. */
-.screen-grid>form{display:grid;gap:8px;align-content:start}
+.screen-grid>form{display:grid;gap:var(--k-space-2);align-content:start}
 .screen-grid>form .btn{justify-self:start}
-.pager-row{justify-content:flex-end;margin-top:12px}
-.k-table .k-badge+small{margin-top:6px}
-.detail-id{margin-bottom:18px}
-.detail-h{font:600 14px var(--k-display);margin:20px 0 8px}
-.role-help{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}
-.role-help li{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--k-line);border-radius:var(--k-radius-s);background:var(--k-bg-soft)}
-.role-help span{font-size:12px;color:var(--k-muted)}
+.pager-row{justify-content:flex-end;margin-top:var(--k-space-3)}
+.k-table .k-badge+small{margin-top:var(--k-space-2)}
+.detail-id{margin-bottom:var(--k-space-4)}
+.detail-h{font:var(--k-fw-semi) var(--k-fs-body) var(--k-display);margin:var(--k-space-5) 0 var(--k-space-2)}
+.role-help{list-style:none;margin:0 0 var(--k-space-3);padding:0;display:grid;gap:var(--k-space-2)}
+.role-help li{display:grid;gap:var(--k-space-0);padding:var(--k-space-3) var(--k-space-3);border:1px solid var(--k-line);border-radius:var(--k-radius-s);background:var(--k-bg-soft)}
+.role-help span{font-size:var(--k-fs-meta);color:var(--k-muted)}

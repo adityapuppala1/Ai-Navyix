@@ -18,8 +18,8 @@ from browser_path import launch
 import a11y
 
 ROOT = Path(__file__).resolve().parents[1]
-ORG_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-ORG_B = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+ORG_A = "7c1f3a52-9e0b-4d86-a4c1-2b8e5f60d913"
+ORG_B = "5a07c3f4-b1d9-4e62-a8f0-93d2e41b7c05"
 
 
 def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dict:
@@ -122,8 +122,8 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             expect(page.get_by_role("button", name="Explore sample workflow")).to_have_count(0)
             a11y.scan_once(page, 'connected: empty project state', 'connected_workflow')
             page.get_by_role("button", name="Create your first project").click()
-            submit({"name": "Alpha Portal (synthetic)", "goal": "Validate connected design-build-test readiness", "owner": "Fixture team"}, "Save project")
-            expect(page.locator(".breadcrumbs b")).to_have_text("Alpha Portal (synthetic)")
+            submit({"name": "Alpha Portal", "goal": "Validate connected design-build-test readiness", "owner": "Platform QA"}, "Save project")
+            expect(page.locator(".breadcrumbs b")).to_have_text("Alpha Portal")
             checks.append("project creation uses the server-issued identifier and server records")
             page.get_by_role("button", name="+ Add requirement", exact=True).first.click()
             submit({"title": "One-time code", "acceptance": "A code succeeds once; reuse is rejected"})
@@ -140,7 +140,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             checks.append("linked design creation and review use the connected API")
             nav("builds")
             page.get_by_role("button", name="+ Record build", exact=True).first.click()
-            submit({"label": "Synthetic build 1", "commitSha": "a" * 40, "artifactDigest": "sha256:" + "b" * 64})
+            submit({"label": "Release 2026.11.1", "commitSha": "9f2c4e7a1b3d58606e0f7c2a4b91d3e85f6a0c17", "artifactDigest": "sha256:" + "3b7e91c40d6a85f2e1b09c4d7a63f85e20c9d1a47b6e3f08a5c2d9e17b406f83"})
             checks.append("full artifact identity is recorded and selected")
             nav("tests")
             page.get_by_role("button", name="+ Add test case", exact=True).first.click()
@@ -283,7 +283,7 @@ def run(browser_path: str | None, artifacts: Path, offline: bool = False) -> dic
             nav("builds"); control("drop-next")
             page.get_by_role("button", name="+ Record build", exact=True).first.click()
             dialog = page.locator("dialog[open]")
-            for field, value in {"label": "Synthetic build 2", "commitSha": "c" * 40, "artifactDigest": "sha256:" + "d" * 64}.items():
+            for field, value in {"label": "Release 2026.11.2", "commitSha": "c41d7e9a05b2386fd1e04a7c93b8f62e1a5d0b94", "artifactDigest": "sha256:" + "8d1f60a2c95b4e37f0a1d6c82b94e5f7013a6c8d29b0e47f5a1c3d96e82b0f74"}.items():
                 dialog.locator(f'[name="{field}"]').fill(value)
             dialog.get_by_role("button", name="Save record", exact=True).click()
             expect(dialog.locator('[data-action="retry-save"]')).to_be_visible()

@@ -27,7 +27,7 @@ class NavyixMembers extends NavyixScreen {
       get empty() { return kit.emptyState({ ic: 'users', title: 'No organization loaded', description: 'Choose an organization you administer to see its members.' }); },
       columns: [
         { key: 'email', label: 'Member', sortable: true, render: m => `<div class="identity">${kit.avatar(m.email)}<div><strong class="wrap">${esc(m.email)}</strong><small>${m.self ? 'You' : m.accountActive ? 'Verified account' : 'Account disabled by an operator'}</small></div></div>` },
-        { key: 'role', label: 'Role', sortable: true, render: m => esc(m.role.toLowerCase()) },
+        { key: 'role', label: 'Role', sortable: true, render: m => esc(kit.humanize(m.role)) },
         { key: 'status', label: 'Status', sortable: true, render: m => `${kit.badge(m.status, STATUS_TONE[m.status])}${m.erasure ? ' ' + kit.badge(m.erasure.state === 'completed' ? 'data erased here' : 'erasure requested', m.erasure.state === 'completed' ? 'neutral' : 'warn') : ''}<small>Revision ${m.revision}</small>` },
         { key: 'actions', label: 'Action', render: m => this.rowActions(m) }
       ]
@@ -99,7 +99,7 @@ class NavyixMembers extends NavyixScreen {
     if (!m || this.dialogOpen) return;
     this.dialogOpen = true;
     const ok = await this.ui.openDialog({ title: copy.title, eyebrow: 'CONFIRM MEMBERSHIP CHANGE', size: 'sm', initialFocus: '[data-k-result="0"]',
-      body: `<div class="dialog-facts"><p><strong>${esc(m.email)}</strong> · ${esc(m.role.toLowerCase())}</p><p>${copy.text}</p><p class="fine">The server rechecks your authority, the last-owner rule and revision ${m.revision} before saving.</p></div>`,
+      body: `<div class="dialog-facts"><p><strong>${esc(m.email)}</strong> · ${esc(kit.humanize(m.role))}</p><p>${copy.text}</p><p class="fine">The server rechecks your authority, the last-owner rule and revision ${m.revision} before saving.</p></div>`,
       actions: [{ label: 'Cancel', value: false }, { label: copy.label, value: true, variant: ['reactivate', 'restore'].includes(action) ? 'primary' : 'danger' }] });
     this.dialogOpen = false;
     if (ok !== true) return;
@@ -174,7 +174,7 @@ class NavyixMembers extends NavyixScreen {
     const deletion = open
       ? `${kit.alert({ tone: 'warn', role: 'status', title: 'Deletion requested', body: `Recorded ${esc(new Date(open.requestedAt).toLocaleString())}. Reason: ${esc(open.reason)}. An operator processes it; nothing is deleted automatically.` })}${kit.button({ label: 'Cancel deletion request', variant: 'secondary', action: 'cancel-deletion', disabled })}`
       : `<form id="deletion-form"><fieldset ${disabled ? 'disabled' : ''}>${kit.field({ label: 'Reason', name: 'reason', textarea: true, rows: 2, maxlength: 500, extra: 'id="reason" required' })}${kit.field({ label: 'Type the organization slug to confirm', name: 'slug', maxlength: 255, extra: 'id="slug" required autocomplete="off" spellcheck="false"' })}${kit.button({ label: 'Request deletion', variant: 'danger', type: 'submit' })}</fieldset></form>`;
-    return `<section class="screen-card"><div class="screen-head"><div><h2>Your data</h2><p>Download a JSON copy of this organization’s records. Each export is audited.</p></div>${kit.button({ label: 'Export organization data', variant: 'primary', icon: 'file', action: 'export', disabled })}</div>
+    return `<section class="screen-card"><div class="screen-head"><div><h2>Your data</h2><p>Download a JSON copy of this organization’s records. Each export is audited.</p></div></div>
       <div class="danger-zone"><h3>Delete organization</h3><p class="fine">Deletion is a request for an operator, never an immediate self-service purge. See the data lifecycle policy for retention.</p>${deletion}</div></section>`;
   }
   render() {
@@ -189,7 +189,7 @@ class NavyixMembers extends NavyixScreen {
     let body = `${org}${members}<div class="screen-grid">${this.usageCard()}${this.dataCard()}</div>`;
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to manage members', 'You need owner or administrator membership in an organization.');
-    this.paint(`${this.hero('WORKSPACE / ORGANIZATION', 'Members and data', 'Suspend, remove or restore members, transfer ownership, see usage, export your records, or request erasure or deletion.', 'under your control.')}${failure}${retry}${body}`);
+    this.paint(`${this.hero('WORKSPACE / ORGANIZATION', 'Members and data.', 'Suspend, remove or restore members, transfer ownership, see usage, export your records, or request erasure or deletion.', 'Under your control.', this.client.usage && this.client.actorRole === 'OWNER' ? kit.button({ label: 'Export organization data', variant: 'primary', icon: 'file', action: 'export', disabled }) : '')}${failure}${retry}${body}`);
   }
 }
 if (!customElements.get('navyix-members')) customElements.define('navyix-members', NavyixMembers);

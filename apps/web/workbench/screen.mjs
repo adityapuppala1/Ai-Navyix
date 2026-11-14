@@ -6,14 +6,14 @@ import { kit } from './ui-kit.mjs';
  */
 export const SCREEN_SECTIONS = Object.freeze([
   { key: 'workspace', label: 'Workspace', icon: 'dashboard', href: '/workspace' },
-  { key: 'team', label: 'Team access', icon: 'users', href: '/workspace/team' },
-  { key: 'evidence', label: 'Build & test evidence', icon: 'build', href: '/workspace/evidence' },
-  { key: 'history', label: 'Saved observations', icon: 'history', href: '/workspace/evidence/history' },
-  { key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations' },
-  { key: 'members', label: 'Members & data', icon: 'users', href: '/workspace/members' },
-  { key: 'assistant', label: 'AI drafts', icon: 'sparkles', href: '/workspace/assistant' },
-  { key: 'aiproviders', label: 'AI providers', icon: 'shield', href: '/workspace/assistant/providers' },
-  { key: 'aiusage', label: 'AI usage', icon: 'gauge', href: '/workspace/assistant/usage' }
+  { group: 'People', key: 'team', label: 'Team access', icon: 'users', href: '/workspace/team' },
+  { group: 'Evidence', key: 'evidence', label: 'Build & test evidence', icon: 'build', href: '/workspace/evidence' },
+  { group: 'Evidence', key: 'history', label: 'Saved observations', icon: 'history', href: '/workspace/evidence/history' },
+  { group: 'People', key: 'invitations', label: 'Invitations', icon: 'user', href: '/workspace/invitations' },
+  { group: 'People', key: 'members', label: 'Members & data', icon: 'users', href: '/workspace/members' },
+  { group: 'AI', key: 'assistant', label: 'AI drafts', icon: 'sparkles', href: '/workspace/assistant' },
+  { group: 'AI', key: 'aiproviders', label: 'AI providers', icon: 'shield', href: '/workspace/assistant/providers' },
+  { group: 'AI', key: 'aiusage', label: 'AI usage', icon: 'gauge', href: '/workspace/assistant/usage' }
 ]);
 const sheet = name => `<link rel="stylesheet" href="${new URL('./' + name, import.meta.url).href}">`;
 /** Interface preferences live in sessionStorage, as in the connected workbench (never the local-preview store). */
@@ -43,12 +43,18 @@ export class NavyixScreen extends HTMLElement {
     this.ui = kit.install(this.shadowRoot, { getTheme: () => this.theme, getMotion: () => kit.prefs.get('motion', 'auto', prefBackend) });
     this.kitEvents = event => this.onKitEvent(event);
     this.shadowRoot.addEventListener('click', event => {
+      const navToggle = event.target.closest?.('[data-action="toggle-nav"]');
+      if (navToggle) { const nav = navToggle.closest('.screen-nav'), open = nav.dataset.open !== 'true'; nav.dataset.open = String(open); navToggle.setAttribute('aria-expanded', String(open)); return; }
       const theme = event.target.closest?.('[data-action="theme"]'); if (!theme) return;
       this.theme = this.theme === 'dark' ? 'light' : 'dark'; kit.prefs.set('theme', this.theme, prefBackend);
       this.root.dataset.theme = this.theme; this.ui.syncTheme();
       const next = this.theme === 'dark' ? 'light' : 'dark';
       theme.setAttribute('aria-label', `Switch to ${next} theme`); theme.dataset.tip = `Switch to ${next} theme`;
       theme.innerHTML = kit.icon(this.theme === 'dark' ? 'sun' : 'moon', 16);
+    });
+    this.shadowRoot.addEventListener('keydown', event => {
+      const nav = this.shadowRoot.querySelector('.screen-nav');
+      if (event.key === 'Escape' && nav?.dataset.open === 'true' && nav.contains(event.target)) { nav.dataset.open = 'false'; const t = nav.querySelector('.screen-nav-toggle'); t.setAttribute('aria-expanded', 'false'); t.focus(); }
     });
     for (const type of ['click', 'input', 'change']) this.shadowRoot.addEventListener(type, this.kitEvents);
     return this.main;
@@ -59,8 +65,14 @@ export class NavyixScreen extends HTMLElement {
     const list = this.getAttribute('sections');
     return list == null ? true : list.split(',').map(s => s.trim()).includes(key);
   }
+  /** Grouped section navigation. Real links (navigation, not actions); a disclosure button collapses it at narrow widths. */
   navLinks() {
-    return SCREEN_SECTIONS.filter(s => this.enabled(s.key)).map(s => `<a href="${s.href}" ${s.key === this.screenKey ? 'aria-current="page"' : ''}>${kit.icon(s.icon, 15)}<span>${s.label}</span></a>`).join('');
+    const list = SCREEN_SECTIONS.filter(s => this.enabled(s.key)), link = s => `<a href="${s.href}" ${s.key === this.screenKey ? 'aria-current="page"' : ''}>${kit.icon(s.icon, 15)}<span>${s.label}</span></a>`;
+    const current = list.find(s => s.key === this.screenKey), groups = [];
+    for (const s of list) { if (!s.group) continue; let g = groups.find(x => x.name === s.group); if (!g) groups.push(g = { name: s.group, items: [] }); g.items.push(s); }
+    const top = list.filter(s => !s.group).map(link).join('');
+    const grouped = groups.map((g, i) => `<div class="screen-nav-group" role="group" aria-labelledby="nav-g${i}" ${g.items.some(s => s.key === this.screenKey) ? 'data-current="true"' : ''}><span class="screen-nav-label" id="nav-g${i}">${g.name}</span>${g.items.map(link).join('')}</div>`).join('');
+    return `<button type="button" class="btn k-btn k-outline k-md screen-nav-toggle" data-action="toggle-nav" aria-expanded="false" aria-controls="screen-nav-panel">${kit.icon('menu', 16)}<span>Sections${current ? ` · ${current.label}` : ''}</span>${kit.icon('chevron-down', 16)}</button><div class="screen-nav-panel" id="screen-nav-panel">${top}${grouped}</div>`;
   }
   /** Header and footer slots (e.g. Sign out). */
   slot(name, html) { const el = this.shadowRoot.querySelector(`[data-slot="${name}"]`); if (el) el.innerHTML = html; }
@@ -81,8 +93,8 @@ export class NavyixScreen extends HTMLElement {
     return `<aside class="next-step" aria-label="Next step"><span class="next-ico">${kit.icon('sparkles', 18)}</span><div><strong>${title}</strong><p>${text}</p></div><div class="next-links">${links}</div></aside>`;
   }
   /** Common heading block. */
-  hero(eyebrow, title, text, accent = '') {
-    return `<section class="screen-hero"><div class="eyebrow">${kit.esc(eyebrow)}</div><h1>${title}${accent ? `<br><em>${accent}</em>` : ''}</h1><p>${text}</p></section>`;
+  hero(eyebrow, title, text, accent = '', actions = '') {
+    return `<section class="screen-hero"><div><div class="eyebrow">${kit.esc(eyebrow)}</div><h1>${title}${accent ? `<br><em>${accent}</em>` : ''}</h1><p>${text}</p></div>${actions ? `<div class="screen-hero-actions">${actions}</div>` : ''}</section>`;
   }
   /** Skeleton placeholder used while a session or directory is loading. */
   loading(text = 'Checking your session…') {

@@ -16,8 +16,8 @@ export class ProjectTeamPanel extends NavyixScreen {
       empty: '',
       emptyHtml: () => this.busy ? `<div class="k-reveal" aria-hidden="true">${kit.skeleton('text', 3)}</div><p role="status" class="muted">Loading authorized members…</p>` : kit.emptyState({ ic: 'users', title: 'No member directory loaded', description: 'Connect an organization and open a project. No customer records are stored in this browser.' }),
       columns: [
-        { key: 'email', label: 'Member', sortable: true, render: m => `<div class="identity">${kit.avatar(m.email)}<div><strong>${e(m.email)}</strong><small>Organization: ${e(m.organizationRole.toLowerCase())}${!m.organizationActive ? ' · inactive' : ''}</small></div></div>` },
-        { key: 'role', label: 'Project access', sortable: true, sortValue: m => m.role || '', render: m => `${kit.badge(m.role ? (m.active ? m.role.toLowerCase() : 'access revoked') : 'not added', m.active ? 'good' : m.role ? 'bad' : 'neutral')}<small>Revision ${m.accessRevision}</small>` },
+        { key: 'email', label: 'Member', sortable: true, render: m => `<div class="identity">${kit.avatar(m.email)}<div><strong>${e(m.email)}</strong><small>Organization: ${e(kit.humanize(m.organizationRole))}${!m.organizationActive ? ' · inactive' : ''}</small></div></div>` },
+        { key: 'role', label: 'Project access', sortable: true, sortValue: m => m.role || '', render: m => `${kit.badge(m.role ? (m.active ? kit.humanize(m.role) : 'Access revoked') : 'Not added', m.active ? 'good' : m.role ? 'bad' : 'neutral')}<small>Revision ${m.accessRevision}</small>` },
         { key: 'actions', label: 'Change access', render: m => this.rowActions(m) }
       ]
     };
@@ -56,7 +56,7 @@ export class ProjectTeamPanel extends NavyixScreen {
   rowActions(m) {
     const c = this.client, disabled = this.blocked();
     if (!m.editable) return `<p class="protected">${m.userId === c.actorId ? 'Your access · protected' : 'Owner · protected'}</p>`;
-    return `<div class="cell-form"><form data-form="member" data-user="${e(m.userId)}" class="cell-form"><label class="sr-only" for="role-${e(m.userId)}">Project role for ${e(m.email)}</label><select class="k-input k-sm" id="role-${e(m.userId)}" name="role" ${disabled || !m.organizationActive ? 'disabled' : ''}>${m.allowedRoles.map(role => `<option ${role === m.role ? 'selected' : ''}>${e(role)}</option>`).join('')}</select>${kit.button({ label: m.active ? 'Change role' : 'Grant access', variant: 'secondary', size: 'sm', type: 'submit', disabled: disabled || !m.organizationActive })}${m.active ? kit.button({ label: 'Revoke', variant: 'danger', size: 'sm', action: 'revoke', extra: `data-user="${e(m.userId)}"`, disabled }) : ''}</form>${kit.button({ variant: 'ghost', size: 'sm', icon: 'info', title: `Details for ${m.email}`, action: 'details', extra: `data-user="${e(m.userId)}"` })}</div>`;
+    return `<div class="cell-form"><form data-form="member" data-user="${e(m.userId)}" class="cell-form"><label class="sr-only" for="role-${e(m.userId)}">Project role for ${e(m.email)}</label><select class="k-input k-sm" id="role-${e(m.userId)}" name="role" ${disabled || !m.organizationActive ? 'disabled' : ''}>${m.allowedRoles.map(role => `<option value="${e(role)}" ${role === m.role ? 'selected' : ''}>${e(kit.humanize(role))}</option>`).join('')}</select>${kit.button({ label: m.active ? 'Change role' : 'Grant access', variant: 'secondary', size: 'sm', type: 'submit', disabled: disabled || !m.organizationActive })}${m.active ? kit.button({ label: 'Revoke', variant: 'danger', size: 'sm', action: 'revoke', extra: `data-user="${e(m.userId)}"`, disabled }) : ''}</form>${kit.button({ variant: 'ghost', size: 'sm', icon: 'info', title: `Details for ${m.email}`, action: 'details', extra: `data-user="${e(m.userId)}"` })}</div>`;
   }
   render() {
     const c = this.client, disabled = this.blocked();
@@ -66,12 +66,12 @@ export class ProjectTeamPanel extends NavyixScreen {
     const body = !c.authenticated ? (this.busy && !this.message ? this.loading() : this.signedOutCard('Sign in to manage project access', 'Your organization and project must both grant you owner or administrator access.')) : `
       <section class="screen-card" aria-label="Organization and project"><div class="screen-grid">
         <form data-form="organization">${kit.field({ label: 'Organization ID', name: 'org', value: c.orgId, placeholder: 'Organization UUID', maxlength: 64, extra: `pattern="${UUID_PATTERN}" title="Enter the organization UUID_PATTERN, for example 123e4567-e89b-42d3-a456-426614174000" ${disabled ? 'disabled' : ''}` })}${kit.button({ label: 'Connect', variant: 'secondary', type: 'submit', icon: 'building', disabled })}</form>
-        <form data-form="project">${kit.select({ label: 'Project', name: 'project', options: c.projects.length ? c.projects.map(p => [p.id, p.name]) : [['', 'Connect an organization first']], value: c.projectId || '' }).replace('<select ', `<select ${disabled || !c.projects.length ? 'disabled ' : ''}`)}${kit.button({ label: 'Open team', variant: 'primary', type: 'submit', icon: 'users', disabled: disabled || !c.projects.length })}</form></div></section>
+        <form data-form="project" id="team-project-form">${kit.select({ label: 'Project', name: 'project', options: c.projects.length ? c.projects.map(p => [p.id, p.name]) : [['', 'Connect an organization first']], value: c.projectId || '' }).replace('<select ', `<select ${disabled || !c.projects.length ? 'disabled ' : ''}`)}</form></div></section>
       <section class="screen-card"><div class="screen-head"><div><h2>Project team</h2><p>${c.members.length ? `${c.members.length} organization members on this page` : 'Choose a project to view its organization member directory.'}</p></div>${kit.button({ label: 'Refresh', variant: 'ghost', size: 'sm', icon: 'refresh', action: 'reload', disabled: disabled || !c.projectId, loading: this.busy && Boolean(c.projectId) })}</div>
         <div aria-busy="${this.busy}">${this.table.html()}</div>
         <div class="screen-row pager-row">${kit.button({ label: 'First page', variant: 'ghost', size: 'sm', action: 'first', disabled: disabled || !c.after })}${kit.button({ label: 'Next page →', variant: 'ghost', size: 'sm', action: 'next', disabled: disabled || !c.next })}</div></section>
       ${c.members.length ? this.nextStep('Need someone who is not listed?', 'Invite them to the organization first, then grant project access here. Membership and project access stay separate.', `${this.link('invitations', 'Create an invitation')}<a class="btn k-btn k-ghost k-md" href="/workspace">Back to readiness</a>`) : this.nextStep('Start with an organization', 'Enter the organization ID, pick a project and open its team. Access changes always ask for confirmation.')}`;
-    this.paint(`${this.hero('TEAM & ACCESS · DESIGN · BUILD · TEST · READINESS', 'The right people.', 'Bring contributors and reviewers into your project, with explicit permissions and an audit trail.', 'The right access.')}
+    this.paint(`${this.hero('TEAM & ACCESS · DESIGN · BUILD · TEST · READINESS', 'The right people.', 'Bring contributors and reviewers into your project, with explicit permissions and an audit trail.', 'The right access.', c.authenticated ? kit.button({ label: 'Open team', variant: 'primary', type: 'submit', icon: 'users', disabled: disabled || !c.projects.length, extra: 'form="team-project-form"' }) : '')}
       ${kit.alert({ tone: 'info', role: 'note', body: 'Project access only. Organization onboarding, invitations, and owner transfers are not available here.' })}
       ${this.message ? kit.alert({ tone: 'bad', role: 'alert', body: e(this.message) }) : ''}${pending}${body}`);
   }
@@ -91,11 +91,11 @@ export class ProjectTeamPanel extends NavyixScreen {
   }
   details(userId) {
     const m = this.client.members.find(member => member.userId === userId); if (!m) return;
-    const status = m.role ? (m.active ? m.role.toLowerCase() : 'access revoked') : 'not added';
+    const status = m.role ? (m.active ? kit.humanize(m.role) : 'Access revoked') : 'Not added';
     this.ui.drawer({
       title: m.email, eyebrow: 'MEMBER DETAIL', description: 'Read-only summary. Changes are made from the table and always confirmed.',
       body: `<div class="identity detail-id">${kit.avatar(m.email, 'lg')}<div><strong>${e(m.email)}</strong><small>${m.organizationActive ? 'Active organization member' : 'Organization membership inactive'}</small></div></div>
-        <dl class="facts detail-facts"><div><dt>Organization role</dt><dd>${e(m.organizationRole.toLowerCase())}</dd></div><div><dt>Project access</dt><dd>${kit.badge(status, m.active ? 'good' : m.role ? 'bad' : 'neutral')}</dd></div><div><dt>Access revision</dt><dd>${m.accessRevision}</dd></div></dl>
+        <dl class="facts detail-facts"><div><dt>Organization role</dt><dd>${e(kit.humanize(m.organizationRole))}</dd></div><div><dt>Project access</dt><dd>${kit.badge(status, m.active ? 'good' : m.role ? 'bad' : 'neutral')}</dd></div><div><dt>Access revision</dt><dd>${m.accessRevision}</dd></div></dl>
         <h3 class="detail-h">Roles you can grant</h3>${m.editable ? `<ul class="role-help">${m.allowedRoles.map(r => `<li><strong>${e(r)}</strong><span>${e(ROLE_HELP[r] || '')}</span></li>`).join('')}</ul><p class="fine">A project role can never exceed the member’s organization role.</p>` : '<p class="muted">This access is protected and cannot be changed here.</p>'}`,
       actions: [{ label: 'Close', value: true, variant: 'primary' }]
     });

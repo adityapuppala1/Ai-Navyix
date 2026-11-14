@@ -19,17 +19,17 @@ out = Path(args.artifacts); out.mkdir(parents=True, exist_ok=True)
 sources = [bundle(['apps/web/workbench/ui-kit.mjs', 'apps/web/workbench/screen.mjs', 'packages/browser-session/src/client.mjs',
                    'packages/browser-session/src/evidence-client.mjs', 'packages/browser-session/src/ci-client.mjs', 'apps/web/workbench/evidence.mjs'])]
 fixture = r'''
-window.uuidSeq=500;crypto.randomUUID=()=>`55555555-5555-4555-8555-${String(window.uuidSeq++).padStart(12,'0')}`;
+window.uuidSeq=500;crypto.randomUUID=()=>`a7e2b45c-91d3-4f08-b6c1-${String(window.uuidSeq++).padStart(12,'0')}`;
 window.calls=[];window.manage=true;window.empty=false;window.__channels=[];
 window.BroadcastChannel=class {constructor(name){this.name=name;window.__channels.push(this)} close(){} postMessage(){}};
-const ORG='11111111-1111-4111-8111-111111111111', P='22222222-2222-4222-8222-222222222222', REG='33333333-3333-4333-8333-333333333333';
-const build={id:'BLD-001',label:'candidate 04',commitSha:'a'.repeat(40),artifactDigest:'sha256:'+'b'.repeat(64),environment:'staging'};
-const id=n=>`44444444-4444-4444-8444-${String(n).padStart(12,'0')}`;
+const ORG='0d4f8a26-c317-4e59-b0a2-6f1e93d8c457', P='9b3c5e81-7d04-4a6f-81c9-e52a0f4d7b36', REG='f16a7d03-84be-4c25-9a70-3d8e1b5c92a4';
+const build={id:'BLD-001',label:'candidate 04',commitSha:'9f2c4e7a1b3d58606e0f7c2a4b91d3e85f6a0c17',artifactDigest:'sha256:'+'3b7e91c40d6a85f2e1b09c4d7a63f85e20c9d1a47b6e3f08a5c2d9e17b406f83',environment:'staging'};
+const id=n=>`d3a91f07-6c42-4b8e-9a15-${String(n).padStart(12,'0')}`;
 const delivery=(n,over={})=>({id:id(n),deliveryId:id(100+n),registrationId:REG,registrationLabel:'Lab runner',source:'fake-lab',signatureVerified:true,
- signedAt:new Date(Date.now()-n*60000).toISOString(),receivedAt:new Date(Date.now()-n*60000+1000).toISOString(),payloadSha256:'sha256:'+String(n%10).repeat(64),
+ signedAt:new Date(Date.now()-n*60000).toISOString(),receivedAt:new Date(Date.now()-n*60000+1000).toISOString(),payloadSha256:'sha256:'+(['3b7e91c40d6a85f2e1b09c4d7a63f85e20c9d1a47b6e3f08a5c2d9e17b406f83','8d1f60a2c95b4e37f0a1d6c82b94e5f7013a6c8d29b0e47f5a1c3d96e82b0f74','c41d7e9a05b2386fd1e04a7c93b8f62e1a5d0b94f7e3a2c6819d05b4e7a3f162'][n%3]),
  runId:`fake-run-${n}`,buildId:'BLD-001',artifactDigest:build.artifactDigest,environment:'staging',projectRevision:7,association:n%3===0?'unmatched':'matched',
  associationReasons:n%3===0?['Artifact digest does not match BLD-001.']:[],registrationState:n===7?'revoked':'active',resultCount:1,...over});
-window.registrations=[{id:REG,projectId:P,source:'fake-lab',label:'Lab runner',state:'active',createdAt:new Date().toISOString(),createdBy:'owner@example.test',deliveries:7}];
+window.registrations=[{id:REG,projectId:P,source:'fake-lab',label:'Lab runner',state:'active',createdAt:new Date().toISOString(),createdBy:'priya.raman@northwind.example',deliveries:7}];
 window.deliveries=Array.from({length:7},(_,i)=>delivery(i+1));
 window.deliveries[1].runId='<img src=x onerror="window.__xss=true">';
 window.fetch=async(path,options={})=>{
@@ -39,7 +39,7 @@ window.fetch=async(path,options={})=>{
  const one=path.match(/ci\/deliveries\/([0-9a-f-]{36})$/);
  if(one){const d=window.deliveries.find(x=>x.id===one[1]);return Response.json({...d,payloadBytes:300,payload:{schemaVersion:1,kind:'navyix-ci-test-results',runId:d.runId,buildId:'BLD-001',artifactDigest:d.artifactDigest,environment:'staging',executedAt:d.signedAt,results:[{testCaseId:'TST-001',testCaseRevision:1,status:'passed'}]}});}
  if(path.endsWith('/ci/registrations')&&method==='GET')return Response.json({orgId:ORG,projectId:P,canManage:window.manage,registrations:window.registrations});
- if(path.endsWith('/ci/registrations')&&method==='POST'){const key=options.headers['idempotency-key'];const r={orgId:ORG,projectId:P,registrationId:id(900),source:'fake-lab',label:JSON.parse(options.body).label,state:'active',requestId:key,fake:true,sourceLabel:'FAKE LAB SOURCE',signingSecret:'nvci1_'+'Z'.repeat(43),ingestPath:`/v1/ci/orgs/${ORG}/registrations/${id(900)}/deliveries`};window.registrations=[{id:r.registrationId,projectId:P,source:'fake-lab',label:r.label,state:'active',createdAt:new Date().toISOString(),createdBy:'owner@example.test',deliveries:0},...window.registrations];return Response.json(r,{status:201});}
+ if(path.endsWith('/ci/registrations')&&method==='POST'){const key=options.headers['idempotency-key'];const r={orgId:ORG,projectId:P,registrationId:id(900),source:'fake-lab',label:JSON.parse(options.body).label,state:'active',requestId:key,fake:true,sourceLabel:'FAKE LAB SOURCE',signingSecret:'nvci1_'+'Z'.repeat(43),ingestPath:`/v1/ci/orgs/${ORG}/registrations/${id(900)}/deliveries`};window.registrations=[{id:r.registrationId,projectId:P,source:'fake-lab',label:r.label,state:'active',createdAt:new Date().toISOString(),createdBy:'priya.raman@northwind.example',deliveries:0},...window.registrations];return Response.json(r,{status:201});}
  const revoke=path.match(/ci\/registrations\/([0-9a-f-]{36})\/revoke$/);
  if(revoke){window.registrations=window.registrations.map(r=>r.id===revoke[1]?{...r,state:'revoked'}:r);return Response.json({orgId:ORG,projectId:P,registrationId:revoke[1],state:'revoked'});}
  if(path.includes('/readiness?')){const q=new URL(path,'https://navyix.test').searchParams;return Response.json({projectId:P,projectRevision:7,stage:q.get('stage'),environment:'staging',buildId:'BLD-001',artifactDigest:build.artifactDigest,status:'Insufficient evidence',criteria:[]});}
@@ -63,7 +63,7 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Connect organization').wait_for()
     inject_css(page, 'navyix-evidence-workbench', 'ui-kit.css', 'screen.css', 'evidence.css')
     check('GitHub inspector is hidden when only CI evidence is enabled', page.get_by_role('button', name='Inspect GitHub evidence').count() == 0)
-    page.get_by_label('Organization ID', exact=True).fill('11111111-1111-4111-8111-111111111111')
+    page.get_by_label('Organization ID', exact=True).fill('0d4f8a26-c317-4e59-b0a2-6f1e93d8c457')
     page.get_by_role('button', name='Connect organization').click()
     page.get_by_role('heading', name='Results received from CI').wait_for()
     check('deliveries table lists signed records with pagination', page.get_by_text('1–5 of 7').count() == 1)

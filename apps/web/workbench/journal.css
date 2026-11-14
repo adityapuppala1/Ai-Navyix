@@ -1,12 +1,18 @@
 /* Evidence history. Frame and tokens: screen.css, ui-kit.css. */
-.fields{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:12px}
-.more-row{margin-top:14px}
+.fields{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:var(--k-space-3)}
+.more-row{margin-top:var(--k-space-4)}
 .record{all:unset;box-sizing:border-box;display:block;cursor:pointer;color:var(--k-text);border-radius:6px;min-width:0;max-width:100%}
 .record:hover b{color:var(--k-accent)}
 .record:focus-visible{outline:2px solid var(--k-accent);outline-offset:3px}
 .record:disabled{cursor:not-allowed;opacity:.6}
 .record b{display:block;overflow-wrap:anywhere}
-.record small{display:block;color:var(--k-muted);font-size:12px;margin-top:2px}
+.record small{display:block;color:var(--k-muted);font-size:var(--k-fs-meta);margin-top:var(--k-space-0)}
 .detail #detail-heading:focus{outline:2px solid var(--k-accent);outline-offset:4px;border-radius:4px}
 .screen-card .connect-note{margin:0}
 @media(max-width:560px){.fields{grid-template-columns:minmax(0,1fr)}}
+.screen-stack{display:grid;gap:var(--k-space-4)}
+.screen-stack>.screen-card{margin-top:0}
+.screen-stack .k-table{min-width:0}
+.capture-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:0 var(--k-space-4);align-items:end}
+.capture-grid .fine{grid-column:1/-1;margin:0}
+@media(max-width:760px){.capture-grid{grid-template-columns:minmax(0,1fr)}}

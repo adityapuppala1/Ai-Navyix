@@ -15,10 +15,10 @@ import a11y
 from offline_bundle import bundle, inject_css
 
 ROOT = Path(__file__).resolve().parents[1]
-ORG='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-PROJECT='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-ACTOR='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
-USER='dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+ORG='7c1f3a52-9e0b-4d86-a4c1-2b8e5f60d913'
+PROJECT='3e9a41d7-05c2-4b18-9f3e-c7a1d86b2e40'
+ACTOR='b82d6e19-4f73-4a0c-8d25-1e9f7c3a5b68'
+USER='5a07c3f4-b1d9-4e62-a8f0-93d2e41b7c05'
 paths = {
  '/workbench/client.mjs': ROOT/'packages/browser-session/src/client.mjs',
  '/workbench/team-client.mjs': ROOT/'packages/browser-session/src/team-client.mjs',
@@ -46,9 +46,9 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
  checks=[]; errors=[]; calls=[]; receipts={}; writes=[]
  mode={'lose':False,'denied':False}
  members=[
-  dict(userId=ACTOR,email='project.owner@example.test',organizationRole='OWNER',organizationActive=True,role='OWNER',active=True,accessRevision=1,editable=False,allowedRoles=['ADMIN','CONTRIBUTOR','REVIEWER','VIEWER']),
-  dict(userId=USER,email='engineering.contributor@example.test',organizationRole='CONTRIBUTOR',organizationActive=True,role=None,active=False,accessRevision=0,editable=True,allowedRoles=['CONTRIBUTOR','VIEWER']),
-  dict(userId='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',email='quality.reviewer@example.test',organizationRole='REVIEWER',organizationActive=True,role='REVIEWER',active=True,accessRevision=1,editable=True,allowedRoles=['REVIEWER','VIEWER'])
+  dict(userId=ACTOR,email='lucas.moreau@northwind.example',organizationRole='OWNER',organizationActive=True,role='OWNER',active=True,accessRevision=1,editable=False,allowedRoles=['ADMIN','CONTRIBUTOR','REVIEWER','VIEWER']),
+  dict(userId=USER,email='tomas.okafor@northwind.example',organizationRole='CONTRIBUTOR',organizationActive=True,role=None,active=False,accessRevision=0,editable=True,allowedRoles=['CONTRIBUTOR','VIEWER']),
+  dict(userId='e4b19c70-2a58-4f3d-b6e7-08c5a93d1f72',email='mei.tanaka@northwind.example',organizationRole='REVIEWER',organizationActive=True,role='REVIEWER',active=True,accessRevision=1,editable=True,allowedRoles=['REVIEWER','VIEWER'])
  ]
  def check(name,value=True):
   assert value,name
@@ -108,24 +108,24 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
    page.get_by_label('Organization ID',exact=True).fill(ORG)
    page.get_by_role('button',name='Connect',exact=True).click()
    page.get_by_role('button',name='Open team',exact=True).click()
-   page.get_by_text('engineering.contributor@example.test',exact=True).wait_for()
+   page.get_by_text('tomas.okafor@northwind.example',exact=True).wait_for()
    check('organization and project directory loaded')
    check('owner self-management is not offered',page.get_by_text('Your access · protected',exact=True).count()==1)
    form=page.locator(f'form[data-user="{USER}"]')
-   check('project role choices cannot exceed organization role',form.locator('select option').all_text_contents()==['CONTRIBUTOR','VIEWER'])
+   check('project role choices cannot exceed organization role',form.locator('select option').all_text_contents()==['Contributor','Viewer'])
    form.get_by_role('button',name='Grant access').click()
    page.get_by_role('dialog').wait_for();check('confirmation identifies target member and project','Delivery readiness' in page.get_by_role('dialog').inner_text())
    check('confirmation starts on cancel action',page.evaluate('document.querySelector("navyix-project-team").shadowRoot.activeElement.textContent.trim()')=='Cancel')
    page.keyboard.press('Escape');check('escape cancels without a write',len(writes)==0)
    form.get_by_role('button',name='Grant access').click();page.get_by_role('button',name='Confirm change',exact=True).click()
    page.get_by_text('Project access updated and recorded.',exact=True).wait_for();check('grant persists through directory refresh',members[1]['active'])
-   page.get_by_role('button',name='Details for quality.reviewer@example.test',exact=True).click()
-   page.get_by_role('dialog').wait_for();check('member detail drawer opens as a dialog with member facts','MEMBER DETAIL' in page.get_by_role('dialog').inner_text() and 'quality.reviewer@example.test' in page.get_by_role('dialog').inner_text())
+   page.get_by_role('button',name='Details for mei.tanaka@northwind.example',exact=True).click()
+   page.get_by_role('dialog').wait_for();check('member detail drawer opens as a dialog with member facts','MEMBER DETAIL' in page.get_by_role('dialog').inner_text() and 'mei.tanaka@northwind.example' in page.get_by_role('dialog').inner_text())
    page.keyboard.press('Escape');page.locator('dialog').wait_for(state='detached');check('drawer closes with Escape and makes no write',page.get_by_role('dialog').count()==0 and len(writes)==1)
-   search=page.get_by_placeholder('Search members…');search.fill('quality')
-   check('table search filters the member list',page.get_by_text('engineering.contributor@example.test',exact=True).count()==0 and page.get_by_text('quality.reviewer@example.test',exact=True).count()==1)
+   search=page.get_by_placeholder('Search members…');search.fill('tanaka')
+   check('table search filters the member list',page.get_by_text('tomas.okafor@northwind.example',exact=True).count()==0 and page.get_by_text('mei.tanaka@northwind.example',exact=True).count()==1)
    search.fill('no-such-member');check('no-match state offers a way to clear the search',page.get_by_role('button',name='Clear search').count()==1)
-   page.get_by_role('button',name='Clear search').click();check('clearing the search restores all rows',page.get_by_text('engineering.contributor@example.test',exact=True).count()==1)
+   page.get_by_role('button',name='Clear search').click();check('clearing the search restores all rows',page.get_by_text('tomas.okafor@northwind.example',exact=True).count()==1)
    page.get_by_role('button',name='Member',exact=True).click();check('sortable header exposes aria-sort',page.locator('th[aria-sort="ascending"]').count()==1)
    check('next-step guidance links to related screens',page.get_by_role('link',name='Create an invitation').count()==1)
    page.screenshot(path=str(artifacts/'team-desktop.png'),full_page=True)
@@ -145,13 +145,13 @@ def run(browser_path: str, artifacts: Path, offline: bool = False):
    before=len(writes);first=calls[-1];page.get_by_role('button',name='Retry same request').click();page.get_by_text('Project access updated and recorded.',exact=True).wait_for()
    check('retry does not duplicate persisted access change',len(writes)==before);check('retry reuses original idempotency key',calls[-1][0]==first[0])
    form.get_by_role('button',name='Revoke',exact=True).click();page.get_by_role('button',name='Confirm change',exact=True).click()
-   page.get_by_text('access revoked',exact=True).wait_for();check('revoke leaves organization membership intact',not members[1]['active'] and members[1]['organizationActive'])
+   page.get_by_text('Access revoked',exact=True).wait_for();check('revoke leaves organization membership intact',not members[1]['active'] and members[1]['organizationActive'])
    mode['denied']=True;page.get_by_role('button',name='Refresh',exact=True).click();page.get_by_text('No current project administration access.',exact=True).wait_for()
-   check('permission revocation clears displayed member data',page.get_by_text('engineering.contributor@example.test',exact=True).count()==0)
-   mode['denied']=False;page.get_by_role('button',name='Refresh',exact=True).click();page.get_by_text('engineering.contributor@example.test',exact=True).wait_for()
+   check('permission revocation clears displayed member data',page.get_by_text('tomas.okafor@northwind.example',exact=True).count()==0)
+   mode['denied']=False;page.get_by_role('button',name='Refresh',exact=True).click();page.get_by_text('tomas.okafor@northwind.example',exact=True).wait_for()
    page.evaluate("window.testChannel=new BroadcastChannel('navyix-browser-session');window.testChannel.postMessage('signed-out')")
    page.get_by_role('heading',name='Sign in to manage project access').wait_for()
-   check('workspace-compatible cross-tab sign-out clears members',page.get_by_text('engineering.contributor@example.test',exact=True).count()==0)
+   check('workspace-compatible cross-tab sign-out clears members',page.get_by_text('tomas.okafor@northwind.example',exact=True).count()==0)
    check('no uncaught browser errors',not errors)
    context.close();browser.close()
  finally:

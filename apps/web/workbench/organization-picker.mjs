@@ -14,7 +14,7 @@ class NavyixOrganizationPicker extends HTMLElement {
   items() {
     const q = this.query.trim().toLowerCase(), rows = (this.directory?.rows || []).filter(row => !q || `${row.name} ${row.role}`.toLowerCase().includes(q));
     if (!rows.length && q) return `<p class="muted" role="status">No organization matches “${escape(this.query)}”.</p>`;
-    return rows.map(row => `<button class="choose" type="button" data-id="${row.id}" ${this.busy ? 'disabled' : ''}><span aria-hidden="true">${kit.avatar(row.name, 'sm')}</span><span class="name">${escape(row.name)}</span> <span class="role">${escape(row.role)}</span></button>`).join('');
+    return rows.map(row => `<button class="choose" type="button" data-id="${row.id}" ${this.busy ? 'disabled' : ''}><span aria-hidden="true">${kit.avatar(row.name, 'sm')}</span><span class="name">${escape(row.name)}</span> <span class="role">${escape(kit.humanize(row.role))}</span></button>`).join('');
   }
   disconnectedCallback() { this.directory?.dispose(); }
   configure(workspace) {

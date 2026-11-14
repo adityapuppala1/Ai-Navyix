@@ -27,10 +27,10 @@ def main():
         page.on('pageerror', lambda e: errors.append(str(e))); page.set_default_timeout(5000)
         page.set_content('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI usage</title></head><body style="margin:0;background:#071320"></body></html>')
         page.add_script_tag(content='''
-        window.id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');window.counter=100;crypto.randomUUID=()=>id(counter++);
+        window.id=n=>{let x=(n*2654435761+97)%2147483647;const h=()=>{x=(x*48271)%2147483647;return x.toString(16).padStart(8,'0')};const a=(0x4a1c0000+n).toString(16),b=h(),c=h(),d=h();h();return a+'-'+b.slice(0,4)+'-4'+b.slice(4,7)+'-'+'89ab'[parseInt(c[0],16)%4]+c.slice(1,4)+'-'+d+c.slice(4,8)};window.counter=100;crypto.randomUUID=()=>id(counter++);
         window.calls=[];window.org=id(1);window.role='OWNER';window.prices=[];
         const day=d=>new Date(Date.now()-d*86400000).toISOString();
-        window.rows=Array.from({length:14},(_,i)=>({id:id(200+i),occurredAt:day(i%5),projectId:id(2),projectName:'Synthetic portal',actor:i%2?'owner@example.test':'Erased member 7f3a',
+        window.rows=Array.from({length:14},(_,i)=>({id:id(200+i),occurredAt:day(i%5),projectId:id(2),projectName:'Northwind Customer Portal',actor:i%2?'priya.raman@northwind.example':'Erased member 7f3a',
           purpose:'gap_review',provider:i%3?'anthropic':'ollama',model:i%3?'claude-opus-5-5':'llama3.2:latest',credentialId:id(40),runId:id(300+i),
           inputTokens:1000+i,outputTokens:200,totalTokens:1200+i,contextWindow:i%3?1000000:null,estimatedCost:i%3?0.008+i/1e6:0,currency:'USD',latencyMs:100+i*10,
           httpStatus:i===4?429:200,providerRequestId:'req_'+i,finishReason:i===4?null:'end_turn',outcome:i===4?'failed':'succeeded',errorCode:i===4?'PROVIDER_RATE_LIMITED':null,

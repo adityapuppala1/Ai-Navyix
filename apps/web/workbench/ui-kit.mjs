@@ -6,6 +6,8 @@
  * Single top-level export so the offline test harnesses can concatenate this file safely.
  */
 export const kit = (() => {
+  /** Display label for a raw enum value: CONTRIBUTOR -> Contributor, access_revoked -> Access revoked. Never shown raw. */
+  const humanize = value => { const t = String(value ?? '').replace(/[_-]+/g, ' ').trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const cx = (...parts) => parts.filter(Boolean).join(' ');
   const attrs = map => Object.entries(map || {}).filter(([, v]) => v !== false && v != null).map(([k, v]) => v === true ? k : `${k}="${esc(v)}"`).join(' ');
@@ -230,6 +232,8 @@ export const kit = (() => {
       region = document.createElement('section'); region.className = 'k-toasts'; region.setAttribute('aria-label', 'Notifications'); region.tabIndex = -1;
       list = document.createElement('div'); region.append(list); /* not a list: each toast is its own status/alert live region (aria-required-children) */ layer.append(region);
     };
+    /* At most three toasts are visible; older open ones collapse behind a count (they stay in the notification history). */
+    const collapse = () => { const open = [...list.children].filter(t => t.dataset.state !== 'closing'), limit = typeof matchMedia === 'function' && matchMedia('(max-width:560px)').matches ? 2 : 3, hidden = Math.max(0, open.length - limit); open.forEach((t, i) => { if (i < hidden) t.dataset.collapsed = 'true'; else delete t.dataset.collapsed; }); if (hidden) region.dataset.more = String(hidden); else delete region.dataset.more; };
     const toast = ({ title, description = '', kind = 'info', action, duration = 5000, silent = false } = {}) => {
       ensureRegion();
       const li = document.createElement('div'), id = nextId('toast');
@@ -237,7 +241,7 @@ export const kit = (() => {
       li.setAttribute('role', kind === 'bad' ? 'alert' : 'status'); li.setAttribute('aria-atomic', 'true');
       li.innerHTML = `${icon(TONES[kind] || 'info', 18, 'k-toast-ico')}<div class="k-toast-text"><strong>${esc(title)}</strong>${description ? `<p>${esc(description)}</p>` : ''}</div>${action ? `<button type="button" class="btn k-btn k-secondary k-sm" data-k-toast-action>${esc(action.label)}</button>` : ''}<button type="button" class="btn k-btn k-ghost k-sm k-icon-only" data-k-toast-close aria-label="Dismiss notification">${icon('x', 14)}</button><svg class="k-toast-timer" viewBox="0 0 100 2" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="2"/></svg>`;
       let remaining = duration, started = 0, timer, closed = false;
-      const close = () => { if (closed) return; closed = true; clearTimeout(timer); leave(li, () => li.remove()); };
+      const close = () => { if (closed) return; closed = true; clearTimeout(timer); leave(li, () => { li.remove(); collapse(); }); };
       const start = () => { if (!duration) return; started = Date.now(); li.dataset.paused = 'false'; timer = setTimeout(close, remaining); };
       const pause = () => { if (!duration || closed) return; clearTimeout(timer); remaining -= Date.now() - started; li.dataset.paused = 'true'; };
       const timerRect = li.querySelector('.k-toast-timer rect'); if (timerRect && duration) timerRect.style.setProperty('animation-duration', `${duration}ms`);
@@ -247,7 +251,8 @@ export const kit = (() => {
       li.querySelector('[data-k-toast-action]')?.addEventListener('click', () => { action.onClick?.(); close(); });
       li.addEventListener('keydown', event => { if (event.key === 'Escape') { close(); } });
       list.append(li);
-      while (list.children.length > 4) list.firstElementChild.remove();
+      while (list.children.length > 8) list.firstElementChild.remove();
+      collapse();
       if (!silent) { toastHistory.unshift({ id, title, description, kind, at: Date.now() }); toastHistory.length = Math.min(toastHistory.length, 30); }
       start();
       return { id, dismiss: close };
@@ -520,5 +525,5 @@ export const kit = (() => {
     };
   };
 
-  return Object.freeze({ esc, cx, attrs, icon, icons: Object.keys(P), badge, button, card, alert: alertBox, emptyState, progress, gauge, skeleton, avatar, kbd, breadcrumb, field, select, checkbox, toggle, dateField, tabs, accordion, createTable, tableModel, scoreItem, rankItems, monthMatrix, isoDate, parseIso, install, prefs, reducedMotion });
+  return Object.freeze({ esc, humanize, cx, attrs, icon, icons: Object.keys(P), badge, button, card, alert: alertBox, emptyState, progress, gauge, skeleton, avatar, kbd, breadcrumb, field, select, checkbox, toggle, dateField, tabs, accordion, createTable, tableModel, scoreItem, rankItems, monthMatrix, isoDate, parseIso, install, prefs, reducedMotion });
 })();

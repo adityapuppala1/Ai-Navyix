@@ -1,30 +1,30 @@
 /* AI providers (BYOK). Frame and tokens: screen.css, ui-kit.css. */
 .screen-card fieldset{border:0;margin:0;padding:0;min-width:0}
 .screen-card fieldset:disabled{opacity:.7}
-.group{font:600 13px var(--k-display);color:var(--k-muted);margin:14px 0 8px;text-transform:uppercase;letter-spacing:.04em}
-.tiles{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px}
-.tile{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:2px 10px;align-items:center;width:100%;min-height:64px;text-align:left;padding:10px 12px;border:1px solid var(--k-line);border-radius:var(--k-radius);background:var(--k-bg-soft);color:inherit;font:inherit;cursor:pointer}
+.group{font:var(--k-fw-semi) var(--k-fs-small) var(--k-display);color:var(--k-muted);margin:var(--k-space-4) 0 var(--k-space-2);text-transform:uppercase;letter-spacing:.04em}
+.tiles{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:var(--k-space-3)}
+.tile{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:var(--k-space-0) var(--k-space-3);align-items:center;width:100%;min-height:64px;text-align:left;padding:var(--k-space-3) var(--k-space-3);border:1px solid var(--k-line);border-radius:var(--k-radius);background:var(--k-bg-soft);color:inherit;font:inherit;cursor:pointer}
 .tile .logo{grid-row:1/3}
-.tile-name{font-weight:600}
-.tile small{color:var(--k-muted);font-size:12px;overflow-wrap:anywhere}
+.tile-name{font-weight:var(--k-fw-semi)}
+.tile small{color:var(--k-muted);font-size:var(--k-fs-meta);overflow-wrap:anywhere}
 .tile:hover:not(:disabled),.tile.on{border-color:var(--k-accent)}
 .tile:focus-visible{outline:2px solid var(--k-accent);outline-offset:2px}
 .tile:disabled{opacity:.55;cursor:not-allowed}
 .logo{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:8px;background:var(--k-bg);border:1px solid var(--k-line);color:var(--k-text);flex:none}
 .logo svg{fill:currentColor}
-.logo.mono{font:700 12px var(--k-display);letter-spacing:.02em}
-.who{display:flex;gap:10px;align-items:center}
+.logo.mono{font:var(--k-fw-bold) var(--k-fs-meta) var(--k-display);letter-spacing:.02em}
+.who{display:flex;gap:var(--k-space-3);align-items:center}
 .who .logo{width:28px;height:28px}
-.who small,.k-table small{display:block;color:var(--k-muted);font-size:12px}
-.head-logo{display:flex;gap:12px;align-items:flex-start}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:10px;margin:8px 0 12px}
-.facts div{border:1px solid var(--k-line);border-radius:var(--k-radius);padding:8px 10px;background:var(--k-bg-soft)}
-.facts dt{color:var(--k-muted);font-size:12px}
-.facts dd{margin:4px 0 0;overflow-wrap:anywhere}
+.who small,.k-table small{display:block;color:var(--k-muted);font-size:var(--k-fs-meta)}
+.head-logo{display:flex;gap:var(--k-space-3);align-items:flex-start}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:var(--k-space-3);margin:var(--k-space-2) 0 var(--k-space-3)}
+.facts div{border:1px solid var(--k-line);border-radius:var(--k-radius);padding:var(--k-space-2) var(--k-space-3);background:var(--k-bg-soft)}
+.facts dt{color:var(--k-muted);font-size:var(--k-fs-meta)}
+.facts dd{margin:var(--k-space-1) 0 0;overflow-wrap:anywhere}
 .screen-row.end{justify-content:flex-end;flex-wrap:wrap}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 code{overflow-wrap:anywhere}
 /* Details: hover feedback on the kit easing (the kit disables transitions under reduced motion); long model ids truncate. */
-.tile{transition:border-color .16s var(--k-ease),background .16s var(--k-ease)}
+.tile{transition:border-color var(--k-dur) var(--k-ease),background var(--k-dur) var(--k-ease)}
 .tile:hover:not(:disabled){background:var(--k-surface-2)}
 .k-table code.model{display:inline-block;max-width:26ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}

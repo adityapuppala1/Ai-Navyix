@@ -156,7 +156,7 @@ class NavyixAiUsage extends NavyixScreen {
       ${pick({ label: 'Project', id: 'f-project', name: 'projectId', options: [['', 'All projects'], ...projects.map(([id, n]) => [id, n || id])], value: f.projectId })}
       ${pick({ label: 'User', id: 'f-user', name: 'user', options: [['', 'All users'], ...uniq('actor').map(u => [u, u])], value: f.user })}
       ${pick({ label: 'Status', id: 'f-status', name: 'status', options: [['', 'All'], ['succeeded', 'Succeeded'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['revoked', 'Revoked']], value: f.status })}
-      <div class="screen-row">${kit.button({ label: 'Apply filters', variant: 'primary', type: 'submit', icon: 'search' })}${kit.button({ label: 'Clear', variant: 'ghost', action: 'clear' })}${kit.button({ label: 'Export CSV', variant: 'secondary', action: 'csv', icon: 'download', disabled: !this.data?.rows.length })}</div></fieldset></form></section>`;
+      <div class="screen-row">${kit.button({ label: 'Apply filters', variant: 'secondary', type: 'submit', icon: 'search' })}${kit.button({ label: 'Clear', variant: 'ghost', action: 'clear' })}</div></fieldset></form></section>`;
   }
   cards() {
     const s = this.data.summary, card = (label, value, hint = '') => `<div class="stat"><dt>${esc(label)}</dt><dd><strong>${value}</strong>${hint ? `<small>${hint}</small>` : ''}</dd></div>`;
@@ -170,10 +170,10 @@ class NavyixAiUsage extends NavyixScreen {
     const rows = (this.prices || []).map(p => `<tr><td>${esc(p.provider)}</td><td><code>${esc(p.model)}</code></td><td class="k-end">${esc(p.input)}</td><td class="k-end">${esc(p.output)}</td><td>${esc(p.currency)}</td><td><small>${esc(new Date(p.updatedAt).toLocaleDateString())}${p.source ? ` · ${esc(p.source)}` : ''}</small></td></tr>`).join('');
     const targets = [...new Set([...seeded.map(x => x.join('|')), ...(this.all?.rows || []).filter(r => r.provider !== 'fake').map(r => `${r.provider}|${r.model}`)])];
     return `<section class="screen-card" aria-labelledby="price-title"><div class="screen-head"><div><h2 id="price-title">Price table (estimates)</h2><p>Per million tokens. Organization prices override the catalogue prices, which were checked on the providers’ official pricing pages on 2026-11-14. Local runtimes cost 0. Calls with no price show “not priced”.</p></div></div>
-      ${rows ? `<div class="k-table-wrap"><table class="k-table"><caption class="sr-only">Organization prices</caption><thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col" class="k-end">Input / 1M</th><th scope="col" class="k-end">Output / 1M</th><th scope="col">Currency</th><th scope="col">Last updated</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No organization prices yet; catalogue prices apply where verified.</p>'}
+      ${rows ? `<div class="k-table-wrap" tabindex="0" role="region" aria-label="Organization prices"><table class="k-table"><caption class="sr-only">Organization prices</caption><thead><tr><th scope="col">Provider</th><th scope="col">Model</th><th scope="col" class="k-end">Input / 1M</th><th scope="col" class="k-end">Output / 1M</th><th scope="col">Currency</th><th scope="col">Last updated</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No organization prices yet; catalogue prices apply where verified.</p>'}
       <form id="price-form" class="price-form"><fieldset ${this.busy ? 'disabled' : ''}><legend>Set a price</legend>${pick({ label: 'Provider and model', id: 'target', name: 'target', options: targets.map(t => [t, t.replace('|', ' · ')]), value: targets[0] || '' })}
       ${kit.field({ label: 'Input price per 1M tokens (USD)', name: 'input', type: 'number', extra: 'min="0" max="100000" step="0.000001" inputmode="decimal"' })}${kit.field({ label: 'Output price per 1M tokens (USD)', name: 'output', type: 'number', extra: 'min="0" max="100000" step="0.000001" inputmode="decimal"' })}
-      ${kit.field({ label: 'Source (pricing page URL)', name: 'source', required: false, maxlength: 300 })}${kit.button({ label: 'Save price', variant: 'primary', type: 'submit', disabled: !targets.length })}</fieldset></form></section>`;
+      ${kit.field({ label: 'Source (pricing page URL)', name: 'source', required: false, maxlength: 300 })}${kit.button({ label: 'Save price', variant: 'secondary', type: 'submit', disabled: !targets.length })}</fieldset></form></section>`;
   }
   render() {
     this.slot('actions', this.api.authenticated ? kit.button({ label: 'Sign out', variant: 'ghost', size: 'sm', icon: 'logout', action: 'logout' }) : '');
@@ -189,7 +189,7 @@ class NavyixAiUsage extends NavyixScreen {
     }
     if (this.phase === 'loading') body = this.loading();
     else if (this.phase === 'signedout') body = this.signedOutCard('Sign in to see AI usage', 'Organization owners and admins can see AI usage and cost estimates.');
-    this.paint(`${this.hero('WORKSPACE / AI USAGE', 'AI usage and cost', 'Every provider call: tokens, context used, estimated cost, time taken and the provider’s response status.', 'estimates, metadata only.')}${failure}${body}`);
+    this.paint(`${this.hero('WORKSPACE / AI USAGE', 'AI usage and cost estimates.', 'Every provider call: tokens, context used, estimated cost, time taken and the provider’s response status.', 'Metadata only.', this.data && !this.forbidden ? kit.button({ label: 'Export CSV', variant: 'primary', action: 'csv', icon: 'download', disabled: !this.data.rows.length }) : '')}${failure}${body}`);
   }
 }
 if (!customElements.get('navyix-ai-usage')) customElements.define('navyix-ai-usage', NavyixAiUsage);

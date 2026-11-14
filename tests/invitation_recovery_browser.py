@@ -25,15 +25,15 @@ def main():
         page.set_default_timeout(5000); page.on('pageerror', lambda error: errors.append(str(error)))
         page.set_content('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;background:#071320"><p style="font:12px system-ui;color:#b0bdcd;padding:0 24px">Recovery test · synthetic identities · no live invitation or email</p></body></html>')
         page.add_script_tag(content='''
-          window.id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+          window.id=n=>{let x=(n*2654435761+97)%2147483647;const h=()=>{x=(x*48271)%2147483647;return x.toString(16).padStart(8,'0')};const a=(0x4a1c0000+n).toString(16),b=h(),c=h(),d=h();h();return a+'-'+b.slice(0,4)+'-4'+b.slice(4,7)+'-'+'89ab'[parseInt(c[0],16)%4]+c.slice(1,4)+'-'+d+c.slice(4,8)};
           window.sequence=100; crypto.randomUUID=()=>id(sequence++);
           window.calls=[]; window.receipts=new Map(); window.rows=[]; window.lose=true;
-          window.mode='normal'; window.expired=false; window.code='nvi1.'+'A'.repeat(43);
+          window.mode='normal'; window.expired=false; window.code='nvi1.Qk7vR2xLw9TnZpA4mYc8HdUe1GfJsB6oXiV3NtKr0Wa';
           window.fetch=async(path, init={})=>{
             calls.push({path,method:init.method||'GET',body:init.body,key:init.headers?.['idempotency-key']});
             if(path.endsWith('/session'))return expired?Response.json({error:{code:'SESSION_EXPIRED'}},{status:401}):Response.json({authenticated:true,csrfToken:'synthetic-csrf',expiresAt:new Date(Date.now()+3600000).toISOString()});
             if(path.endsWith('/logout'))return Response.json({signedOut:true});
-            if(path.includes('/me/organizations'))return Response.json({organizations:[{id:id(1),name:'Synthetic Engineering',role:'OWNER'}],next:null});
+            if(path.includes('/me/organizations'))return Response.json({organizations:[{id:id(1),name:'Northwind Engineering',role:'OWNER'}],next:null});
             if(init.method==='POST'){
               const key=init.headers['idempotency-key'];
               if(receipts.has(key))return Response.json(receipts.get(key));
@@ -53,7 +53,7 @@ def main():
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('id(1)'))
         page.wait_for_function('!app.busy')
         check('no unload guard is installed for a clean invitation page', page.evaluate('!app.navigationGuard'))
-        page.get_by_label('Recipient email').fill('colleague@example.test')
+        page.get_by_label('Recipient email').fill('sofia.alvarez@northwind.example')
         page.get_by_role('button',name='Create invitation →').click()
         page.get_by_role('button',name='Retry original request').wait_for()
         check('lost acknowledgement retains original operation and installs navigation guard', page.evaluate('Boolean(app.client.pending)&&app.navigationGuard&&receipts.size===1'))
@@ -84,7 +84,7 @@ def main():
         page.get_by_label('Organization', exact=True).select_option(page.evaluate('id(1)'));page.wait_for_function('!app.busy')
         # An acknowledged save followed by revoked access stays acknowledged but loses visible secrets.
         page.evaluate("mode='denied'")
-        page.get_by_label('Recipient email').fill('different@example.test')
+        page.get_by_label('Recipient email').fill('ravi.menon@northwind.example')
         page.get_by_role('button',name='Create invitation →').click()
         page.wait_for_function('!app.busy')
         check('denied refresh after confirmed creation clears the issued code',page.locator('#issued-code').count()==0 and page.evaluate('app.created===null'))
@@ -92,7 +92,7 @@ def main():
         check('confirmed save with failed refresh is explicitly labeled saved',page.get_by_text('The save was confirmed, but the list could not refresh.',exact=False).is_visible())
         # A late list failure must not put a success message back onto the signed-out page.
         page.evaluate("mode='normal'");page.get_by_role('button',name='Refresh',exact=True).click();page.wait_for_function('!app.busy')
-        page.evaluate("mode='defer'");page.get_by_label('Recipient email').fill('third@example.test')
+        page.evaluate("mode='defer'");page.get_by_label('Recipient email').fill('hannah.weiss@northwind.example')
         page.get_by_role('button',name='Create invitation →').click();page.wait_for_function("typeof releaseList==='function'")
         page.evaluate("app.channel.onmessage({data:'signed-out'})");page.evaluate('releaseList()');page.wait_for_timeout(30)
         check('late post-save refresh cannot repopulate signed-out state or notices',page.evaluate("app.phase==='signedout' && app.notice==='' && !app.created && app.orgs.length===0"))
