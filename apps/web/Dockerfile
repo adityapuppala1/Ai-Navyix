@@ -13,7 +13,7 @@ COPY packages/browser-session/package.json packages/browser-session/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
 COPY packages/browser-session packages/browser-session
-COPY packages/server/src/auth.mjs packages/server/src/errors.mjs packages/server/src/
+COPY packages/server/src/auth.mjs packages/server/src/errors.mjs packages/server/src/ai-catalogue.mjs packages/server/src/
 COPY packages/workflow/src packages/workflow/src
 COPY scripts/sync-workbench.mjs scripts/sync-workbench.mjs
 COPY tsconfig.base.json ./
